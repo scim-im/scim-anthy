@@ -75,20 +75,24 @@ static bool        query_changed       (void);
 //static StyleFile  __user_style_file;
 StyleFiles __style_list;
 StyleFile  __user_style_file;
-const String __user_config_dir_name =
-    scim_get_home_dir () +
-    String (SCIM_PATH_DELIM_STRING
-            ".scim"
-            SCIM_PATH_DELIM_STRING
-            "Anthy");
-const String __user_style_dir_name =
-    __user_config_dir_name +
-    String (SCIM_PATH_DELIM_STRING
-            "style");
-const String __user_style_file_name =
-    __user_config_dir_name +
-    String (SCIM_PATH_DELIM_STRING
-            "config.sty");
+// Under scim's user data directory, like the engine's user diction.
+static String
+user_config_dir_name (void)
+{
+    return scim_get_user_data_dir () + String (SCIM_PATH_DELIM_STRING "Anthy");
+}
+
+static String
+user_style_dir_name (void)
+{
+    return user_config_dir_name () + String (SCIM_PATH_DELIM_STRING "style");
+}
+
+static String
+user_style_file_name (void)
+{
+    return user_config_dir_name () + String (SCIM_PATH_DELIM_STRING "config.sty");
+}
 
 }
 
@@ -1758,9 +1762,9 @@ load_config (const ConfigPointer &config)
     __style_list.clear ();
 
     load_style_files (SCIM_ANTHY_STYLEDIR);
-    load_style_files (__user_style_dir_name.c_str ());
+    load_style_files (user_style_dir_name ().c_str ());
 
-    __user_style_file.load (__user_style_file_name.c_str ());
+    __user_style_file.load (user_style_file_name ().c_str ());
 
     __config_key_theme
         = config->read (String (SCIM_ANTHY_CONFIG_KEY_THEME),
@@ -1883,8 +1887,8 @@ save_config (const ConfigPointer &config)
     __config_changed = false;
 
     if (__style_changed) {
-        scim_make_dir (__user_config_dir_name);
-        __user_style_file.save (__user_style_file_name.c_str ());
+        scim_make_dir (user_config_dir_name ());
+        __user_style_file.save (user_style_file_name ().c_str ());
         __style_changed = false;
     }
 
