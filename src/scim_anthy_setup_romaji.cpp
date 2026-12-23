@@ -60,7 +60,7 @@ static void     setup_romaji_window_value         (ScimAnthyTableEditor *editor)
 
 static bool     load_romaji_theme                 (void);
 
-static void     on_romaji_pseudo_ascii_mode_toggled(GtkToggleButton *togglebutton,
+static void     on_romaji_pseudo_ascii_mode_toggled(GtkCheckButton  *togglebutton,
                                                     gpointer         user_data);
 static void     on_romaji_theme_menu_changed       (GtkWidget        *omenu,
                                                     gpointer              user_data);
@@ -80,80 +80,75 @@ romaji_page_create_ui (void)
 {
     GtkWidget *vbox, *hbox, *table, *widget, *label;
 
-#if GTK_CHECK_VERSION(3, 0, 0)
     vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-#else
-    vbox = gtk_vbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER(vbox), 8);
-    gtk_widget_show (vbox);
+    gtk_widget_set_margin_start (vbox, 8);
+    gtk_widget_set_margin_end (vbox, 8);
+    gtk_widget_set_margin_top (vbox, 8);
+    gtk_widget_set_margin_bottom (vbox, 8);
 
-    table = gtk_table_new (8, 2, FALSE);
-    gtk_box_pack_start (GTK_BOX (vbox), table, FALSE, FALSE, 0);
-    gtk_widget_show (table);
+    table = gtk_grid_new ();
+    gtk_box_append (GTK_BOX (vbox), table);
 
     /* romaji splitting */
     create_check_button (SCIM_ANTHY_CONFIG_ROMAJI_ALLOW_SPLIT,
-                         GTK_TABLE (table), 0);
+                         GTK_WIDGET (table), 0);
 
     /* symbol */
     create_check_button (SCIM_ANTHY_CONFIG_ROMAJI_HALF_SYMBOL,
-                         GTK_TABLE (table), 1);
+                         GTK_WIDGET (table), 1);
 
     /* number */
     create_check_button (SCIM_ANTHY_CONFIG_ROMAJI_HALF_NUMBER,
-                         GTK_TABLE (table), 2);
+                         GTK_WIDGET (table), 2);
 
     /* pseudo ascii mode */
     widget = create_check_button (SCIM_ANTHY_CONFIG_ROMAJI_PSEUDO_ASCII_MODE,
-                                  GTK_TABLE (table), 3);
+                                  GTK_WIDGET (table), 3);
     g_signal_connect ((gpointer) widget, "toggled",
                       G_CALLBACK (on_romaji_pseudo_ascii_mode_toggled),
                       NULL);
 
     /* pseudo ascii: blank behavior */
     widget = create_check_button (SCIM_ANTHY_CONFIG_ROMAJI_PSEUDO_ASCII_BLANK_BEHAVIOR,
-                                  GTK_TABLE (table), 4);
+                                  GTK_WIDGET (table), 4);
     set_left_padding (widget, 20);
     // set initial state
-    on_romaji_pseudo_ascii_mode_toggled (GTK_TOGGLE_BUTTON (widget), NULL);
+    on_romaji_pseudo_ascii_mode_toggled (GTK_CHECK_BUTTON (widget), NULL);
 
     /* romaji table */
-#if GTK_CHECK_VERSION(3, 0, 0)
     hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-#else
-    hbox = gtk_hbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER (hbox), 4);
-    gtk_table_attach (GTK_TABLE (table), hbox,
-                      0, 4, 5, 6,
-                      (GtkAttachOptions) GTK_FILL,
-                      (GtkAttachOptions) GTK_FILL,
-                      4, 4);
-    gtk_widget_show(hbox);
+    gtk_widget_set_margin_start (hbox, 4);
+    gtk_widget_set_margin_end (hbox, 4);
+    gtk_widget_set_margin_top (hbox, 4);
+    gtk_widget_set_margin_bottom (hbox, 4);
+    gtk_grid_attach (GTK_GRID (table), hbox, 0, 5, 4, 1);
+    gtk_widget_set_margin_start (hbox, 4);
+    gtk_widget_set_margin_end (hbox, 4);
+    gtk_widget_set_margin_top (hbox, 4);
+    gtk_widget_set_margin_bottom (hbox, 4);
 
     label = gtk_label_new_with_mnemonic (_("Romaji _table:"));
-    gtk_box_pack_start (GTK_BOX (hbox), label, FALSE, FALSE, 2);
-    gtk_widget_show (label);
+    gtk_box_append (GTK_BOX (hbox), label);
+    gtk_widget_set_margin_start (label, 2);
+    gtk_widget_set_margin_end (label, 2);
 
-#if GTK_CHECK_VERSION(2, 4, 0)
     GtkWidget *omenu = gtk_combo_box_text_new ();
-#else
-    GtkWidget *omenu = gtk_option_menu_new ();
-#endif
     __widget_romaji_theme_menu = omenu;
     g_signal_connect (G_OBJECT (omenu), "changed",
                       G_CALLBACK (on_romaji_theme_menu_changed), NULL);
-    gtk_box_pack_start (GTK_BOX (hbox), omenu, TRUE, TRUE, 2);
-    gtk_widget_show (omenu);
+    gtk_box_append (GTK_BOX (hbox), omenu);
+    gtk_widget_set_hexpand (omenu, TRUE);
+    gtk_widget_set_margin_start (omenu, 2);
+    gtk_widget_set_margin_end (omenu, 2);
 
     gtk_label_set_mnemonic_widget (GTK_LABEL(label), omenu);
 
     GtkWidget *button = gtk_button_new_with_mnemonic (_("_Customize..."));
     g_signal_connect (G_OBJECT (button), "clicked",
                       G_CALLBACK (on_romaji_customize_button_clicked), NULL);
-    gtk_box_pack_start (GTK_BOX (hbox), button, FALSE, FALSE, 2);
-    gtk_widget_show (button);
+    gtk_box_append (GTK_BOX (hbox), button);
+    gtk_widget_set_margin_start (button, 2);
+    gtk_widget_set_margin_end (button, 2);
 
     setup_romaji_page ();
 
@@ -200,57 +195,36 @@ create_romaji_window (GtkWindow *parent)
                           _("Customize Romaji Table"));
 
     // option menu area
-#if GTK_CHECK_VERSION(3, 0, 0)
     GtkWidget *hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-#else
-    GtkWidget *hbox = gtk_hbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER (hbox), 4);
-#if GTK_CHECK_VERSION(3, 0, 0)
-    gtk_box_pack_start
-		(GTK_BOX (gtk_dialog_get_content_area (GTK_DIALOG (dialog))),
-		 hbox, FALSE, FALSE, 0);
-    gtk_box_reorder_child 
-		(GTK_BOX (gtk_dialog_get_content_area (GTK_DIALOG (dialog))),
-		 hbox, 0);
-#else
-    gtk_box_pack_start (GTK_BOX (GTK_DIALOG (dialog)->vbox), hbox,
-                        FALSE, FALSE, 0);
-    gtk_box_reorder_child (GTK_BOX (GTK_DIALOG (dialog)->vbox), hbox, 0);
-#endif
-    gtk_widget_show(hbox);
+    gtk_widget_set_margin_start (hbox, 4);
+    gtk_widget_set_margin_end (hbox, 4);
+    gtk_widget_set_margin_top (hbox, 4);
+    gtk_widget_set_margin_bottom (hbox, 4);
+    gtk_box_prepend (GTK_BOX (gtk_dialog_get_content_area (GTK_DIALOG (dialog))), hbox);
 
     GtkWidget *label = gtk_label_new_with_mnemonic (_("Romaji _table:"));
-    gtk_box_pack_start (GTK_BOX (hbox), label, FALSE, FALSE, 2);
-    gtk_widget_show (label);
+    gtk_box_append (GTK_BOX (hbox), label);
+    gtk_widget_set_margin_start (label, 2);
+    gtk_widget_set_margin_end (label, 2);
 
-#if GTK_CHECK_VERSION(2, 4, 0)
     GtkWidget *omenu = gtk_combo_box_text_new ();
-#else
-    GtkWidget *omenu = gtk_option_menu_new ();
-#endif
     __widget_romaji_theme_menu2 = omenu;
     g_object_add_weak_pointer (G_OBJECT (omenu),
                                (gpointer*) &__widget_romaji_theme_menu2);
-    gtk_box_pack_start (GTK_BOX (hbox), omenu, FALSE, FALSE, 2);
+    gtk_box_append (GTK_BOX (hbox), omenu);
+    gtk_widget_set_margin_start (omenu, 2);
+    gtk_widget_set_margin_end (omenu, 2);
     setup_romaji_theme_menu (omenu);
-#if GTK_CHECK_VERSION(2, 4, 0)
     gtk_combo_box_set_active (GTK_COMBO_BOX (omenu),
          gtk_combo_box_get_active (GTK_COMBO_BOX (__widget_romaji_theme_menu)));
-#else
-    gtk_option_menu_set_history
-        (GTK_OPTION_MENU (omenu),
-         gtk_option_menu_get_history (
-             GTK_OPTION_MENU (__widget_romaji_theme_menu)));
-#endif
-    gtk_widget_show (omenu);
 
     gtk_label_set_mnemonic_widget (GTK_LABEL(label), omenu);
 
 #if 0
     GtkWidget *button = gtk_button_new_with_mnemonic ("Save _as...");
-    gtk_box_pack_start (GTK_BOX (hbox), button, FALSE, FALSE, 2);
-    gtk_widget_show (button);
+    gtk_box_append (GTK_BOX (hbox), button);
+    gtk_widget_set_margin_start (button, 2);
+    gtk_widget_set_margin_end (button, 2);
 #endif
 
     // set data and connect signals
@@ -283,9 +257,9 @@ setup_romaji_page (void)
 static void
 setup_romaji_theme_menu (GtkWidget *omenu)
 {
-#if GTK_CHECK_VERSION(2, 4, 0)
-	gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (omenu), _("User defined"));
-	gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (omenu), _("Default"));
+	gtk_combo_box_text_remove_all (GTK_COMBO_BOX_TEXT (omenu));
+	theme_menu_append (omenu, ROMAJI_THEME_INDEX_USER_DEFINED, _("User defined"));
+	theme_menu_append (omenu, ROMAJI_THEME_INDEX_DEFAULT, _("Default"));
 
 	gint active_index = ROMAJI_THEME_INDEX_DEFAULT;
     bool check_list = false;
@@ -305,8 +279,7 @@ setup_romaji_theme_menu (GtkWidget *omenu)
         if (!it->get_entry_list (section, __romaji_fund_table))
             continue;
 
-		gtk_combo_box_text_append_text 
-			(GTK_COMBO_BOX_TEXT (omenu), _(it->get_title().c_str()));
+		theme_menu_append (omenu, i + 2, _(it->get_title().c_str()));
 
         if (check_list) {
             if (it->get_file_name () == __config_romaji_theme_file) {
@@ -316,71 +289,7 @@ setup_romaji_theme_menu (GtkWidget *omenu)
 		}
     }
 
-    gtk_combo_box_set_active (GTK_COMBO_BOX (omenu), active_index);
-#else
-    GtkWidget *menu = gtk_menu_new ();
-    gtk_option_menu_set_menu (GTK_OPTION_MENU (omenu),
-                              menu);
-    gtk_widget_show (menu);
-
-    // create menu items
-    GtkWidget *menuitem = gtk_menu_item_new_with_label (_("User defined"));
-    gtk_menu_shell_append (GTK_MENU_SHELL (menu), menuitem);
-
-    menuitem = gtk_menu_item_new_with_label (_("Default"));
-    gtk_menu_shell_append (GTK_MENU_SHELL (menu), menuitem);
-    gtk_widget_show (menuitem);
-
-    StyleFiles::iterator it;
-    unsigned int i;
-    for (i = 0, it = __style_list.begin ();
-         it != __style_list.end ();
-         i++, it++)
-    {
-        StyleLines section;
-        if (!it->get_entry_list (section, __romaji_fund_table))
-            continue;
-
-        menuitem = gtk_menu_item_new_with_label (_(it->get_title().c_str()));
-        g_object_set_data (G_OBJECT (menuitem),
-                           INDEX_KEY, GINT_TO_POINTER (i));
-        gtk_menu_shell_append (GTK_MENU_SHELL (menu), menuitem);
-        gtk_widget_show (menuitem);
-    }
-
-    // set default value
-    g_signal_handlers_block_by_func (
-        G_OBJECT (omenu),
-        (gpointer) (on_romaji_theme_menu_changed),
-        NULL);
-
-    gtk_option_menu_set_history (GTK_OPTION_MENU (omenu),
-                                 ROMAJI_THEME_INDEX_DEFAULT);
-
-    if (__config_romaji_theme_file == __user_style_file.get_file_name ()) {
-        gtk_option_menu_set_history (GTK_OPTION_MENU (omenu),
-                                     ROMAJI_THEME_INDEX_USER_DEFINED);
-
-    } else {
-        GList *node, *list = gtk_container_get_children (GTK_CONTAINER (menu));
-        for (i = 2, node = g_list_next (g_list_next (list));
-             node;
-             i++, node = g_list_next (node))
-        {
-            gint idx = GPOINTER_TO_INT (
-                g_object_get_data (G_OBJECT (node->data), INDEX_KEY));
-            if (__style_list[idx].get_file_name () == __config_romaji_theme_file) {
-                gtk_option_menu_set_history (GTK_OPTION_MENU (omenu), i);
-                break;
-            }
-        }
-    }
-
-    g_signal_handlers_unblock_by_func (
-        G_OBJECT (omenu),
-        (gpointer) (on_romaji_theme_menu_changed),
-        NULL);
-#endif
+    theme_menu_set_active (omenu, active_index);
 }
 
 static void
@@ -440,23 +349,9 @@ setup_default_romaji_table (void)
 static bool
 load_romaji_theme (void)
 {
-#if GTK_CHECK_VERSION(2, 4, 0)
     GtkWidget *omenu = __widget_romaji_theme_menu;
-    gint idx = gtk_combo_box_get_active (GTK_COMBO_BOX (omenu));
+    gint idx = theme_menu_get_active (omenu);
 	gint theme_idx = idx - 2; // 2: user-defined + default
-#else
-    GtkWidget *omenu = GTK_OPTION_MENU (__widget_romaji_theme_menu);
-    gint idx = gtk_option_menu_get_history (omenu);
-    GtkWidget *menu = gtk_option_menu_get_menu (omenu);
-    GList *list = gtk_container_get_children (GTK_CONTAINER (menu));
-    GtkWidget *menuitem = GTK_WIDGET (g_list_nth_data (list, idx));
-
-    if (!menuitem)
-        return false;
-
-    gint theme_idx = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (menuitem),
-                                                         INDEX_KEY));
-#endif
     
     // set new romaji table
     if (idx == ROMAJI_THEME_INDEX_USER_DEFINED) {
@@ -504,10 +399,10 @@ load_romaji_theme (void)
 }
 
 static void
-on_romaji_pseudo_ascii_mode_toggled (GtkToggleButton *togglebutton,
+on_romaji_pseudo_ascii_mode_toggled (GtkCheckButton  *togglebutton,
                                      gpointer         user_data)
 {
-    gboolean active = gtk_toggle_button_get_active (togglebutton);
+    gboolean active = gtk_check_button_get_active (togglebutton);
     BoolConfigData *entry;
 
     entry = find_bool_config_entry (SCIM_ANTHY_CONFIG_ROMAJI_PSEUDO_ASCII_BLANK_BEHAVIOR);
@@ -525,15 +420,9 @@ on_romaji_theme_menu_changed (GtkWidget *omenu, gpointer user_data)
             G_OBJECT (__widget_romaji_theme_menu),
             (gpointer) (on_romaji_theme_menu_changed),
             NULL);
-#if GTK_CHECK_VERSION(2, 4, 0)
         gtk_combo_box_set_active (
             GTK_COMBO_BOX (__widget_romaji_theme_menu),
             gtk_combo_box_get_active (GTK_COMBO_BOX (omenu)));
-#else
-        gtk_option_menu_set_history (
-            GTK_OPTION_MENU (__widget_romaji_theme_menu),
-            gtk_option_menu_get_history (GTK_OPTION_MENU(omenu)));
-#endif
         g_signal_handlers_unblock_by_func (
             G_OBJECT (__widget_romaji_theme_menu),
             (gpointer) (on_romaji_theme_menu_changed),
@@ -557,9 +446,14 @@ static void
 on_romaji_customize_button_clicked (GtkWidget *button, gpointer data)
 {
     GtkWidget *widget = create_romaji_window (
-        GTK_WINDOW (gtk_widget_get_toplevel (button)));
-    gtk_dialog_run (GTK_DIALOG (widget));
-    gtk_widget_destroy (widget);
+        GTK_WINDOW (gtk_widget_get_root (button)));
+    // GTK4 has no gtk_dialog_run (); the editor applies its changes as they
+    // are made, so closing it is all the response has to do.
+    gtk_window_set_modal (GTK_WINDOW (widget), TRUE);
+    gtk_window_set_destroy_with_parent (GTK_WINDOW (widget), TRUE);
+    g_signal_connect (widget, "response",
+                      G_CALLBACK (gtk_window_destroy), NULL);
+    gtk_window_present (GTK_WINDOW (widget));
 }
 
 static void
@@ -577,15 +471,9 @@ static void
 on_table_editor_added_entry (ScimAnthyTableEditor *editor, gpointer data)
 {
     // change menu item to "User defined"
-#if GTK_CHECK_VERSION(2, 4, 0)
     gtk_combo_box_set_active (
         GTK_COMBO_BOX (__widget_romaji_theme_menu2),
         ROMAJI_THEME_INDEX_USER_DEFINED);
-#else
-    gtk_option_menu_set_history (
-        GTK_OPTION_MENU (__widget_romaji_theme_menu2),
-        ROMAJI_THEME_INDEX_USER_DEFINED);
-#endif
     
     __style_changed = true;
 }
@@ -606,15 +494,9 @@ static void
 on_table_editor_removed_entry (ScimAnthyTableEditor *editor, gpointer data)
 {
     // change menu item to "User deined"
-#if GTK_CHECK_VERSION(2, 4, 0)
     gtk_combo_box_set_active (
         GTK_COMBO_BOX (__widget_romaji_theme_menu2),
         ROMAJI_THEME_INDEX_USER_DEFINED);
-#else
-    gtk_option_menu_set_history (
-        GTK_OPTION_MENU (__widget_romaji_theme_menu2),
-        ROMAJI_THEME_INDEX_USER_DEFINED);
-#endif
     
     __style_changed = true;
 }

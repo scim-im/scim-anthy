@@ -174,10 +174,6 @@ static GtkWidget   * __widget_key_filter_button     = NULL;
 static GtkWidget   * __widget_key_theme_menu        = NULL;
 static GtkWidget   * __widget_key_list_view         = NULL;
 static GtkWidget   * __widget_choose_keys_button    = NULL;
-#if GTK_CHECK_VERSION(3, 0, 0)
-#else
-static GtkTooltips * __widget_tooltips              = NULL;
-#endif
 
 static String __config_key_theme      = SCIM_ANTHY_CONFIG_KEY_THEME_DEFAULT;
 static String __config_key_theme_file = SCIM_ANTHY_CONFIG_KEY_THEME_FILE_DEFAULT;
@@ -306,7 +302,7 @@ static void     setup_widget_value                (void);
 
 static void     on_default_editable_changed       (GtkEditable      *editable,
                                                    gpointer          user_data);
-static void     on_default_toggle_button_toggled  (GtkToggleButton  *togglebutton,
+static void     on_default_toggle_button_toggled  (GtkCheckButton   *togglebutton,
                                                    gpointer          user_data);
 static void     on_default_spin_button_changed    (GtkSpinButton    *spinbutton,
                                                    gpointer          user_data);
@@ -320,16 +316,14 @@ static void     on_preedit_style_menu_changed     (GtkWidget    *omenu,
                                                    gpointer          user_data);
 static void     on_key_filter_selection_clicked   (GtkButton        *button,
                                                    gpointer          user_data);
-static void     on_dict_menu_label_toggled        (GtkToggleButton  *togglebutton,
+static void     on_dict_menu_label_toggled        (GtkCheckButton   *togglebutton,
                                                    gpointer          user_data);
 static void     on_key_category_menu_changed      (GtkWidget    *omenu,
                                                    gpointer          user_data);
-static gboolean on_key_list_view_key_press        (GtkWidget        *widget,
-                                                   GdkEventKey      *event,
-                                                   gpointer          user_data);
-static gboolean on_key_list_view_button_press     (GtkWidget        *widget,
-                                                   GdkEventButton   *event,
-                                                   gpointer          user_data);
+static void     on_key_list_view_row_activated    (GtkTreeView       *treeview,
+                                                   GtkTreePath       *path,
+                                                   GtkTreeViewColumn *column,
+                                                   gpointer           user_data);
 static void     on_key_theme_menu_changed         (GtkWidget    *omenu,
                                                    gpointer          user_data);
 static void     on_key_list_selection_changed     (GtkTreeSelection *selection,
@@ -339,7 +333,7 @@ static void     on_choose_keys_button_clicked     (GtkWidget        *button,
 static void     on_dict_launch_button_clicked     (GtkButton        *button,
                                                    gpointer          user_data);
 static void     on_use_custom_lookup_window_toggled
-                                                  (GtkToggleButton  *button,
+                                                  (GtkCheckButton   *button,
                                                    gpointer          user_data);
 static void     on_color_button_changed           (ScimAnthyColorButton *button,
                                                    gpointer              user_data);
@@ -360,112 +354,96 @@ find_key_config_entry (const char *config_key)
 }
 
 GtkWidget *
-create_subgroup_label (const char *text, GtkTable *table, gint idx)
+create_subgroup_label (const char *text, GtkWidget *table, gint idx)
 {
-#if GTK_CHECK_VERSION(3, 0, 0)
     GtkWidget *hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-#else
-    GtkWidget *hbox = gtk_hbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER (hbox), 4);
-    gtk_table_attach (GTK_TABLE (table), hbox,
-                      0, 4, idx, idx + 1,
-                      (GtkAttachOptions) GTK_FILL,
-                      (GtkAttachOptions) GTK_FILL,
-                      4, 4);
-    gtk_widget_show (hbox);
+    gtk_widget_set_margin_start (hbox, 4);
+    gtk_widget_set_margin_end (hbox, 4);
+    gtk_widget_set_margin_top (hbox, 4);
+    gtk_widget_set_margin_bottom (hbox, 4);
+    gtk_grid_attach (GTK_GRID (table), hbox, 0, idx, 4, 1);
+    gtk_widget_set_margin_start (hbox, 4);
+    gtk_widget_set_margin_end (hbox, 4);
+    gtk_widget_set_margin_top (hbox, 4);
+    gtk_widget_set_margin_bottom (hbox, 4);
 
     GtkWidget *label = gtk_label_new (text);
     gtk_label_set_use_markup (GTK_LABEL (label), TRUE);
-    gtk_box_pack_start (GTK_BOX (hbox), label, FALSE, FALSE, 0);
-    gtk_widget_show (label);
+    gtk_box_append (GTK_BOX (hbox), label);
 
     return hbox;
 }
 
 /* all check buttons will be migrated to this function */
 GtkWidget *
-create_check_button (const char *config_key, GtkTable *table, int idx)
+create_check_button (const char *config_key, GtkWidget *table, int idx)
 {
     BoolConfigData *entry = find_bool_config_entry (config_key);
     if (!entry)
         return NULL;
 
-    GtkWidget *alignment = gtk_alignment_new (0.0, 0.5, 1.0, 1.0);
-    gtk_table_attach (GTK_TABLE (table), alignment, 0, 4, idx, idx + 1,
-                      (GtkAttachOptions) (GTK_FILL),
-                      (GtkAttachOptions) (GTK_FILL),
-                      4, 4);
-    gtk_widget_show (alignment);
+    GtkWidget *alignment = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_grid_attach (GTK_GRID (table), alignment, 0, idx, 4, 1);
+    gtk_widget_set_margin_start (alignment, 4);
+    gtk_widget_set_margin_end (alignment, 4);
+    gtk_widget_set_margin_top (alignment, 4);
+    gtk_widget_set_margin_bottom (alignment, 4);
 
     entry->widget = gtk_check_button_new_with_mnemonic (_(entry->label));
-    gtk_container_set_border_width (GTK_CONTAINER (entry->widget), 4);
+    gtk_widget_set_margin_start (GTK_WIDGET (entry->widget), 4);
+    gtk_widget_set_margin_end (GTK_WIDGET (entry->widget), 4);
+    gtk_widget_set_margin_top (GTK_WIDGET (entry->widget), 4);
+    gtk_widget_set_margin_bottom (GTK_WIDGET (entry->widget), 4);
     g_signal_connect (G_OBJECT (entry->widget), "toggled",
                       G_CALLBACK (on_default_toggle_button_toggled),
                       entry);
-    gtk_container_add (GTK_CONTAINER (alignment), GTK_WIDGET (entry->widget));
-    gtk_widget_show (GTK_WIDGET (entry->widget));
+    gtk_box_append (GTK_BOX (alignment), GTK_WIDGET (entry->widget));
 
     g_object_set_data (G_OBJECT (entry->widget), "alignment-widget",
                        (gpointer) alignment);
 
-#if GTK_CHECK_VERSION(3, 0, 0)
-#else
-    if (!__widget_tooltips)
-        __widget_tooltips = gtk_tooltips_new();
-#endif
     if (entry->tooltip)
-#if GTK_CHECK_VERSION(3, 0, 0)
         gtk_widget_set_tooltip_text (GTK_WIDGET (entry->widget), _(entry->tooltip));
-#else
-        gtk_tooltips_set_tip (__widget_tooltips, GTK_WIDGET (entry->widget),
-                              _(entry->tooltip), NULL);
-#endif
 
     return GTK_WIDGET (entry->widget);
 }
 
 GtkWidget *
-create_spin_button (const char *config_key, GtkTable *table, int idx)
+create_spin_button (const char *config_key, GtkWidget *table, int idx)
 {
     IntConfigData *entry = find_int_config_entry (config_key);
     if (!entry)
         return NULL;
 
-    GtkWidget *alignment = gtk_alignment_new (0.0, 0.5, 1.0, 1.0);
-    gtk_table_attach (GTK_TABLE (table), alignment, 0, 1, idx, idx + 1,
-                      (GtkAttachOptions) (GTK_FILL),
-                      (GtkAttachOptions) (GTK_FILL), 4, 4);
-    gtk_widget_show (alignment);
+    GtkWidget *alignment = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_grid_attach (GTK_GRID (table), alignment, 0, idx, 1, 1);
+    gtk_widget_set_margin_start (alignment, 4);
+    gtk_widget_set_margin_end (alignment, 4);
+    gtk_widget_set_margin_top (alignment, 4);
+    gtk_widget_set_margin_bottom (alignment, 4);
 
     GtkWidget *label = gtk_label_new_with_mnemonic (_(entry->label));
-    gtk_misc_set_alignment (GTK_MISC (label), 0.0, 0.5);
-    gtk_misc_set_padding (GTK_MISC (label), 4, 0);
-    gtk_container_add (GTK_CONTAINER (alignment), label);
-    gtk_widget_show (GTK_WIDGET (label));
+    gtk_label_set_xalign (GTK_LABEL (label), 0.0);
+    gtk_label_set_yalign (GTK_LABEL (label), 0.5);
+    gtk_widget_set_margin_start (label, 4);
+    gtk_widget_set_margin_end (label, 4);
+    gtk_box_append (GTK_BOX (alignment), label);
 
-#if GTK_CHECK_VERSION(3, 0, 0)
     GtkWidget *hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-#else
-    GtkWidget *hbox = gtk_hbox_new (FALSE, 0);
-#endif
-    gtk_table_attach (GTK_TABLE (table), GTK_WIDGET (hbox),
-                      1, 2, idx, idx + 1,
-                      (GtkAttachOptions) GTK_FILL,
-                      (GtkAttachOptions) GTK_FILL,
-                      4, 4);
-    gtk_widget_show (hbox);
+    gtk_grid_attach (GTK_GRID (table), GTK_WIDGET (hbox), 1, idx, 1, 1);
+    gtk_widget_set_margin_start (GTK_WIDGET (hbox), 4);
+    gtk_widget_set_margin_end (GTK_WIDGET (hbox), 4);
+    gtk_widget_set_margin_top (GTK_WIDGET (hbox), 4);
+    gtk_widget_set_margin_bottom (GTK_WIDGET (hbox), 4);
 
     entry->widget = gtk_spin_button_new_with_range (entry->min, entry->max,
                                                     entry->step);
     gtk_label_set_mnemonic_widget (GTK_LABEL (label),
                                    GTK_WIDGET (entry->widget));
-    gtk_box_pack_start (GTK_BOX (hbox), GTK_WIDGET (entry->widget),
-                        FALSE, FALSE, 0);
+    gtk_box_append (GTK_BOX (hbox), GTK_WIDGET (entry->widget));
     g_signal_connect (G_OBJECT (entry->widget), "value-changed",
                       G_CALLBACK (on_default_spin_button_changed),
                       entry);
-    gtk_widget_show (GTK_WIDGET (entry->widget));
 
     g_object_set_data (G_OBJECT (entry->widget), "alignment-widget",
                        (gpointer) alignment);
@@ -474,77 +452,60 @@ create_spin_button (const char *config_key, GtkTable *table, int idx)
 
     if (entry->unit) {
         label = gtk_label_new_with_mnemonic (_(entry->unit));
-        gtk_misc_set_alignment (GTK_MISC (label), 0.0, 0.5);
-        gtk_misc_set_padding (GTK_MISC (label), 4, 0);
-        gtk_box_pack_start (GTK_BOX (hbox), GTK_WIDGET (label),
-                            FALSE, FALSE, 0);
-        gtk_widget_show (GTK_WIDGET (label));
+        gtk_label_set_xalign (GTK_LABEL (label), 0.0);
+        gtk_label_set_yalign (GTK_LABEL (label), 0.5);
+        gtk_widget_set_margin_start (label, 4);
+        gtk_widget_set_margin_end (label, 4);
+        gtk_box_append (GTK_BOX (hbox), GTK_WIDGET (label));
     }
 
-#if GTK_CHECK_VERSION(3, 0, 0)
-#else
-    if (!__widget_tooltips)
-        __widget_tooltips = gtk_tooltips_new();
-#endif
     if (entry->tooltip)
-#if GTK_CHECK_VERSION(3, 0, 0)
         gtk_widget_set_tooltip_text (GTK_WIDGET (entry->widget), _(entry->tooltip));
-#else
-        gtk_tooltips_set_tip (__widget_tooltips, GTK_WIDGET (entry->widget),
-                              _(entry->tooltip), NULL);
-#endif
 
     return GTK_WIDGET (entry->widget);
 }
 
 GtkWidget *
-create_entry (const char *config_key, GtkTable *table, int idx)
+create_entry (const char *config_key, GtkWidget *table, int idx)
 {
     StringConfigData *entry = find_string_config_entry (config_key);
     if (!entry)
         return NULL;
 
-    GtkWidget *alignment = gtk_alignment_new (0.0, 0.5, 1.0, 1.0);
-    gtk_table_attach (GTK_TABLE (table), alignment, 0, 1, idx, idx + 1,
-                      (GtkAttachOptions) (GTK_FILL),
-                      (GtkAttachOptions) (GTK_FILL), 4, 4);
-    gtk_widget_show (alignment);
+    GtkWidget *alignment = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_grid_attach (GTK_GRID (table), alignment, 0, idx, 1, 1);
+    gtk_widget_set_margin_start (alignment, 4);
+    gtk_widget_set_margin_end (alignment, 4);
+    gtk_widget_set_margin_top (alignment, 4);
+    gtk_widget_set_margin_bottom (alignment, 4);
 
     GtkWidget *label = gtk_label_new (NULL);
     gtk_label_set_text_with_mnemonic (GTK_LABEL (label), _(entry->label));
-    gtk_widget_show (label);
-    gtk_misc_set_alignment (GTK_MISC (label), 0.0, 0.5);
-    gtk_misc_set_padding (GTK_MISC (label), 4, 0);
-    gtk_container_add (GTK_CONTAINER (alignment), label);
+    gtk_label_set_xalign (GTK_LABEL (label), 0.0);
+    gtk_label_set_yalign (GTK_LABEL (label), 0.5);
+    gtk_widget_set_margin_start (label, 4);
+    gtk_widget_set_margin_end (label, 4);
+    gtk_box_append (GTK_BOX (alignment), label);
     (entry)->widget = gtk_entry_new ();
     gtk_label_set_mnemonic_widget (GTK_LABEL (label),
                                    GTK_WIDGET (entry->widget));
     g_signal_connect ((gpointer) (entry)->widget, "changed",
                       G_CALLBACK (on_default_editable_changed),
                       entry);
-    gtk_widget_show (GTK_WIDGET (entry->widget));
-    gtk_table_attach (GTK_TABLE (table), GTK_WIDGET (entry->widget),
-                      1, 2, idx, idx + 1,
-                      (GtkAttachOptions) (GTK_FILL|GTK_EXPAND),
-                      (GtkAttachOptions) (GTK_FILL), 4, 4);
+    gtk_grid_attach (GTK_GRID (table), GTK_WIDGET (entry->widget), 1, idx, 1, 1);
+    gtk_widget_set_hexpand (GTK_WIDGET (entry->widget), TRUE);
+    gtk_widget_set_margin_start (GTK_WIDGET (entry->widget), 4);
+    gtk_widget_set_margin_end (GTK_WIDGET (entry->widget), 4);
+    gtk_widget_set_margin_top (GTK_WIDGET (entry->widget), 4);
+    gtk_widget_set_margin_bottom (GTK_WIDGET (entry->widget), 4);
 
     g_object_set_data (G_OBJECT (entry->widget), "alignment-widget",
                        (gpointer) alignment);
     g_object_set_data (G_OBJECT (entry->widget), "label-widget",
                        (gpointer) label);
 
-#if GTK_CHECK_VERSION(3, 0, 0)
-#else
-    if (!__widget_tooltips)
-        __widget_tooltips = gtk_tooltips_new();
-#endif
     if (entry->tooltip)
-#if GTK_CHECK_VERSION(3, 0, 0)
         gtk_widget_set_tooltip_text (GTK_WIDGET (entry->widget), _(entry->tooltip));
-#else
-        gtk_tooltips_set_tip (__widget_tooltips, GTK_WIDGET (entry->widget),
-                              _(entry->tooltip), NULL);
-#endif
 
     return GTK_WIDGET (entry->widget);
 }
@@ -555,41 +516,67 @@ set_left_padding (GtkWidget *widget, gint padding)
     GtkWidget *alignment = GTK_WIDGET(g_object_get_data (G_OBJECT (widget),
                                                      "alignment-widget"));
     g_return_if_fail (alignment);
-    gtk_alignment_set_padding (GTK_ALIGNMENT (alignment), 0, 0, padding, 0);
+    /* the 4px matches the grid spacing the widget was attached with */
+    gtk_widget_set_margin_start (alignment, 4 + padding);
+}
+
+void
+theme_menu_append (GtkWidget *combo, gint idx, const char *label)
+{
+    gchar id[16];
+    g_snprintf (id, sizeof (id), "%d", idx);
+    gtk_combo_box_text_append (GTK_COMBO_BOX_TEXT (combo), id, label);
+}
+
+void
+theme_menu_set_active (GtkWidget *combo, gint idx)
+{
+    gchar id[16];
+    g_snprintf (id, sizeof (id), "%d", idx);
+    gtk_combo_box_set_active_id (GTK_COMBO_BOX (combo), id);
+}
+
+gint
+theme_menu_get_active (GtkWidget *combo)
+{
+    const gchar *id = gtk_combo_box_get_active_id (GTK_COMBO_BOX (combo));
+    return id ? (gint) g_ascii_strtoll (id, NULL, 10) : -1;
 }
 
 GtkWidget *
 create_combo (const char *config_key, gpointer candidates_p,
-              GtkTable *table, gint idx)
+              GtkWidget *table, gint idx)
 {
     StringConfigData *entry = find_string_config_entry (config_key);
     if (!entry)
         return NULL;
 
-    GtkWidget *alignment = gtk_alignment_new (0.0, 0.5, 1.0, 1.0);
-    gtk_table_attach (GTK_TABLE (table), alignment, 0, 1, idx, idx + 1,
-                      (GtkAttachOptions) (GTK_FILL),
-                      (GtkAttachOptions) (GTK_FILL), 4, 4);
-    gtk_widget_show (alignment);
+    GtkWidget *alignment = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_grid_attach (GTK_GRID (table), alignment, 0, idx, 1, 1);
+    gtk_widget_set_margin_start (alignment, 4);
+    gtk_widget_set_margin_end (alignment, 4);
+    gtk_widget_set_margin_top (alignment, 4);
+    gtk_widget_set_margin_bottom (alignment, 4);
 
     GtkWidget *label;
     label = gtk_label_new_with_mnemonic (_(entry->label));
-    gtk_misc_set_alignment (GTK_MISC (label), 0.0, 0.5);
-    gtk_misc_set_padding (GTK_MISC (label), 4, 0);
-    gtk_container_add (GTK_CONTAINER (alignment), label);
-    gtk_widget_show (label);
+    gtk_label_set_xalign (GTK_LABEL (label), 0.0);
+    gtk_label_set_yalign (GTK_LABEL (label), 0.5);
+    gtk_widget_set_margin_start (label, 4);
+    gtk_widget_set_margin_end (label, 4);
+    gtk_box_append (GTK_BOX (alignment), label);
 
-#if GTK_CHECK_VERSION(2, 4, 0)
     entry->widget = gtk_combo_box_text_new_with_entry ();
-    GtkWidget *combo_box_entry = gtk_bin_get_child (GTK_BIN (entry->widget));
+    GtkWidget *combo_box_entry = gtk_combo_box_get_child (GTK_COMBO_BOX (entry->widget));
     gtk_label_set_mnemonic_widget (GTK_LABEL (label), combo_box_entry);
     gtk_editable_set_editable (GTK_EDITABLE (combo_box_entry), FALSE);
 
-    gtk_widget_show (GTK_WIDGET (entry->widget));
-    gtk_table_attach (GTK_TABLE (table), GTK_WIDGET (entry->widget),
-                      1, 2, idx, idx + 1,
-                      (GtkAttachOptions) (GTK_FILL|GTK_EXPAND),
-                      (GtkAttachOptions) (GTK_FILL), 4, 4);
+    gtk_grid_attach (GTK_GRID (table), GTK_WIDGET (entry->widget), 1, idx, 1, 1);
+    gtk_widget_set_hexpand (GTK_WIDGET (entry->widget), TRUE);
+    gtk_widget_set_margin_start (GTK_WIDGET (entry->widget), 4);
+    gtk_widget_set_margin_end (GTK_WIDGET (entry->widget), 4);
+    gtk_widget_set_margin_top (GTK_WIDGET (entry->widget), 4);
+    gtk_widget_set_margin_bottom (GTK_WIDGET (entry->widget), 4);
     g_object_set_data (G_OBJECT (combo_box_entry),
                        DATA_POINTER_KEY,
                        (gpointer) candidates_p);
@@ -597,82 +584,51 @@ create_combo (const char *config_key, gpointer candidates_p,
     g_signal_connect (G_OBJECT (combo_box_entry), "changed",
                       G_CALLBACK (on_default_combo_changed),
                       entry);
-#else
-    entry->widget = gtk_combo_new ();
-    gtk_label_set_mnemonic_widget (GTK_LABEL (label),
-                                   GTK_COMBO (entry->widget)->entry);
-    gtk_combo_set_value_in_list (GTK_COMBO (entry->widget), TRUE, FALSE);
-    gtk_combo_set_case_sensitive (GTK_COMBO (entry->widget), TRUE);
-    gtk_editable_set_editable (GTK_EDITABLE (GTK_COMBO (entry->widget)->entry),
-                            FALSE);
-    gtk_widget_show (GTK_WIDGET (entry->widget));
-    gtk_table_attach (GTK_TABLE (table), GTK_WIDGET (entry->widget),
-                      1, 2, idx, idx + 1,
-                      (GtkAttachOptions) (GTK_FILL|GTK_EXPAND),
-                      (GtkAttachOptions) (GTK_FILL), 4, 4);
-    g_object_set_data (G_OBJECT (GTK_COMBO (entry->widget)->entry),
-                       DATA_POINTER_KEY,
-                       (gpointer) candidates_p);
-
-    g_signal_connect ((gpointer) GTK_COMBO (entry->widget)->entry, "changed",
-                      G_CALLBACK (on_default_combo_changed),
-                      entry);
-#endif
 
     g_object_set_data (G_OBJECT (entry->widget), "alignment-widget",
                        (gpointer) alignment);
     g_object_set_data (G_OBJECT (entry->widget), "label-widget",
                        (gpointer) label);
 
-#if GTK_CHECK_VERSION(3, 0, 0)
-#else
-    if (!__widget_tooltips)
-        __widget_tooltips = gtk_tooltips_new();
-#endif
     if (entry->tooltip)
-#if GTK_CHECK_VERSION(3, 0, 0)
         gtk_widget_set_tooltip_text (
-            gtk_bin_get_child (GTK_BIN (entry->widget)), _(entry->tooltip));
-#else
-        gtk_tooltips_set_tip (__widget_tooltips,
-                              GTK_WIDGET (GTK_COMBO (entry->widget)->entry),
-                              _(entry->tooltip), NULL);
-#endif
+            gtk_combo_box_get_child (GTK_COMBO_BOX (entry->widget)), _(entry->tooltip));
 
     return GTK_WIDGET (entry->widget);
 }
 
 GtkWidget *
 create_option_menu (const char *config_key, gpointer candidates_p,
-                    GtkTable *table, gint idx)
+                    GtkWidget *table, gint idx)
 {
     StringConfigData *entry = find_string_config_entry (config_key);
     ComboConfigCandidate *data = static_cast<ComboConfigCandidate*> (candidates_p);
     if (!entry)
         return NULL;
 
-    GtkWidget *alignment = gtk_alignment_new (0.0, 0.5, 1.0, 1.0);
-    gtk_table_attach (GTK_TABLE (table), alignment, 0, 1, idx, idx + 1,
-                      (GtkAttachOptions) (GTK_FILL),
-                      (GtkAttachOptions) (GTK_FILL), 4, 4);
-    gtk_widget_show (alignment);
+    GtkWidget *alignment = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_grid_attach (GTK_GRID (table), alignment, 0, idx, 1, 1);
+    gtk_widget_set_margin_start (alignment, 4);
+    gtk_widget_set_margin_end (alignment, 4);
+    gtk_widget_set_margin_top (alignment, 4);
+    gtk_widget_set_margin_bottom (alignment, 4);
 
     GtkWidget *label;
     label = gtk_label_new_with_mnemonic (_(entry->label));
-    gtk_misc_set_alignment (GTK_MISC (label), 0.0, 0.5);
-    gtk_misc_set_padding (GTK_MISC (label), 4, 0);
-    gtk_container_add (GTK_CONTAINER (alignment), label);
-    gtk_widget_show (label);
+    gtk_label_set_xalign (GTK_LABEL (label), 0.0);
+    gtk_label_set_yalign (GTK_LABEL (label), 0.5);
+    gtk_widget_set_margin_start (label, 4);
+    gtk_widget_set_margin_end (label, 4);
+    gtk_box_append (GTK_BOX (alignment), label);
 
-#if GTK_CHECK_VERSION(2, 4, 0)
     entry->widget = gtk_combo_box_text_new ();
     gtk_label_set_mnemonic_widget (GTK_LABEL (label),
                                    GTK_WIDGET (entry->widget));
-    gtk_widget_show (GTK_WIDGET (entry->widget));
-    gtk_table_attach (GTK_TABLE (table), GTK_WIDGET (entry->widget),
-                      1, 2, idx, idx + 1,
-                       (GtkAttachOptions) (GTK_FILL),
-                       (GtkAttachOptions) (GTK_FILL), 4, 4);
+    gtk_grid_attach (GTK_GRID (table), GTK_WIDGET (entry->widget), 1, idx, 1, 1);
+    gtk_widget_set_margin_start (GTK_WIDGET (entry->widget), 4);
+    gtk_widget_set_margin_end (GTK_WIDGET (entry->widget), 4);
+    gtk_widget_set_margin_top (GTK_WIDGET (entry->widget), 4);
+    gtk_widget_set_margin_bottom (GTK_WIDGET (entry->widget), 4);
     g_object_set_data (G_OBJECT (entry->widget),
                        DATA_POINTER_KEY,
                        (gpointer) candidates_p);
@@ -686,68 +642,31 @@ create_option_menu (const char *config_key, gpointer candidates_p,
     g_signal_connect (G_OBJECT (entry->widget), "changed",
                       G_CALLBACK (on_default_option_menu_changed),
                       entry);
-#else
-    entry->widget = gtk_option_menu_new ();
-    gtk_label_set_mnemonic_widget (GTK_LABEL (label),
-                                   GTK_WIDGET (entry->widget));
-    gtk_widget_show (GTK_WIDGET (entry->widget));
-    gtk_table_attach (GTK_TABLE (table), GTK_WIDGET (entry->widget),
-                      1, 2, idx, idx + 1,
-                      (GtkAttachOptions) (GTK_FILL),
-                      (GtkAttachOptions) (GTK_FILL), 4, 4);
-    g_object_set_data (G_OBJECT (entry->widget),
-                       DATA_POINTER_KEY,
-                       (gpointer) candidates_p);
-
-    GtkWidget *menu = gtk_menu_new ();
-    gtk_option_menu_set_menu (GTK_OPTION_MENU (entry->widget), menu);
-    gtk_widget_show (menu);
-
-    for (unsigned int i = 0; data[i].label; i++) {
-        GtkWidget *menuitem = gtk_menu_item_new_with_label (_(data[i].label));
-        gtk_menu_shell_append (GTK_MENU_SHELL (menu), menuitem);
-        gtk_widget_show (menuitem);
-    }
-
-    gtk_option_menu_set_history (GTK_OPTION_MENU (entry->widget), 0);
-
-    g_signal_connect ((gpointer) GTK_OPTION_MENU (entry->widget), "changed",
-                      G_CALLBACK (on_default_option_menu_changed),
-                      entry);
-#endif
     
     g_object_set_data (G_OBJECT (entry->widget), "alignment-widget",
                        (gpointer) alignment);
     g_object_set_data (G_OBJECT (entry->widget), "label-widget",
                        (gpointer) label);
 
-#if GTK_CHECK_VERSION(3, 0, 0)
-#else
-    if (!__widget_tooltips)
-        __widget_tooltips = gtk_tooltips_new();
-#endif
     if (entry->tooltip)
-#if GTK_CHECK_VERSION(3, 0, 0)
         gtk_widget_set_tooltip_text (GTK_WIDGET (entry->widget), _(entry->tooltip));
-#else
-        gtk_tooltips_set_tip (__widget_tooltips, GTK_WIDGET (entry->widget),
-                              _(entry->tooltip), NULL);
-#endif
         
     return GTK_WIDGET (entry->widget);
 }
 
 GtkWidget *
-create_key_select_button (const char *config_key, GtkTable *table, int idx)
+create_key_select_button (const char *config_key, GtkWidget *table, int idx)
 {
     StringConfigData *entry = find_string_config_entry (config_key);
     if (!entry)
         return NULL;
 
     GtkWidget *button = gtk_button_new_with_label ("...");
-    gtk_widget_show (button);
-    gtk_table_attach (GTK_TABLE (table), button, 2, 3, idx, idx + 1,
-                      GTK_FILL, GTK_FILL, 4, 4);
+    gtk_grid_attach (GTK_GRID (table), button, 2, idx, 1, 1);
+    gtk_widget_set_margin_start (button, 4);
+    gtk_widget_set_margin_end (button, 4);
+    gtk_widget_set_margin_top (button, 4);
+    gtk_widget_set_margin_bottom (button, 4);
     g_signal_connect ((gpointer) button, "clicked",
                       G_CALLBACK (on_default_key_selection_clicked),
                       entry);
@@ -762,19 +681,18 @@ create_color_button (const char *config_key)
     if (!entry)
         return NULL;
 
-#if GTK_CHECK_VERSION(3, 0, 0)
     GtkWidget *hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-#else
-    GtkWidget *hbox = gtk_hbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER (hbox), 4);
-    gtk_widget_show (hbox);
+    gtk_widget_set_margin_start (hbox, 4);
+    gtk_widget_set_margin_end (hbox, 4);
+    gtk_widget_set_margin_top (hbox, 4);
+    gtk_widget_set_margin_bottom (hbox, 4);
 
     GtkWidget *label = NULL;
     if (entry->label) {
         label = gtk_label_new_with_mnemonic (_(entry->label));
-        gtk_box_pack_start (GTK_BOX (hbox), label, FALSE, FALSE, 2);
-        gtk_widget_show (label);
+        gtk_box_append (GTK_BOX (hbox), label);
+        gtk_widget_set_margin_start (label, 2);
+        gtk_widget_set_margin_end (label, 2);
     }
 
     entry->widget = scim_anthy_color_button_new ();
@@ -782,26 +700,16 @@ create_color_button (const char *config_key)
     g_signal_connect (G_OBJECT (entry->widget), "color-changed",
                       G_CALLBACK (on_color_button_changed),
                       entry);
-    gtk_box_pack_start (GTK_BOX (hbox), GTK_WIDGET (entry->widget),
-                        FALSE, FALSE, 2);
-    gtk_widget_show (GTK_WIDGET (entry->widget));
+    gtk_box_append (GTK_BOX (hbox), GTK_WIDGET (entry->widget));
+    gtk_widget_set_margin_start (GTK_WIDGET (entry->widget), 2);
+    gtk_widget_set_margin_end (GTK_WIDGET (entry->widget), 2);
 
     if (label)
         gtk_label_set_mnemonic_widget (GTK_LABEL (label),
                                        GTK_WIDGET (entry->widget));
 
-#if GTK_CHECK_VERSION(3, 0, 0)
-#else  
-    if (!__widget_tooltips)
-        __widget_tooltips = gtk_tooltips_new();
-#endif
     if (entry->tooltip)
- #if GTK_CHECK_VERSION(3, 0, 0)
         gtk_widget_set_tooltip_text (GTK_WIDGET (entry->widget), _(entry->tooltip));
-#else
-        gtk_tooltips_set_tip (__widget_tooltips, GTK_WIDGET (entry->widget),
-                              _(entry->tooltip), NULL);
-#endif
         
     return hbox;
 }
@@ -847,6 +755,90 @@ append_key_bindings (GtkTreeView *treeview, gint idx, const gchar *filter)
     }
 }
 
+typedef void (*KeysSelectedFunc) (const gchar *keys, gpointer user_data);
+
+struct KeySelectionRequest
+{
+    KeysSelectedFunc func;
+    gpointer         user_data;
+};
+
+static void
+on_key_selection_dialog_response (ScimKeySelectionDialog *dialog,
+                                  gint                    response,
+                                  gpointer                user_data)
+{
+    KeySelectionRequest *req = static_cast<KeySelectionRequest *> (user_data);
+
+    if (response == SCIM_KEY_SELECTION_RESPONSE_OK) {
+        const gchar *keys = scim_key_selection_dialog_get_keys (dialog);
+        req->func (keys ? keys : "", req->user_data);
+    }
+
+    delete req;
+    gtk_window_destroy (GTK_WINDOW (dialog));
+}
+
+// GTK4 has no gtk_dialog_run (); func is called once the user accepts.
+static void
+run_key_selection_dialog (GtkWidget        *parent,
+                          const char       *title,
+                          const char       *keys,
+                          KeysSelectedFunc  func,
+                          gpointer          user_data)
+{
+    GtkWidget *dialog = scim_key_selection_dialog_new (title);
+    KeySelectionRequest *req = new KeySelectionRequest;
+    req->func      = func;
+    req->user_data = user_data;
+
+    scim_key_selection_dialog_set_keys (SCIM_KEY_SELECTION_DIALOG (dialog), keys);
+
+    GtkRoot *root = parent ? gtk_widget_get_root (parent) : NULL;
+    if (root && GTK_IS_WINDOW (root))
+        gtk_window_set_transient_for (GTK_WINDOW (dialog), GTK_WINDOW (root));
+    gtk_window_set_modal (GTK_WINDOW (dialog), TRUE);
+    gtk_window_set_destroy_with_parent (GTK_WINDOW (dialog), TRUE);
+
+    g_signal_connect (dialog, "response",
+                      G_CALLBACK (on_key_selection_dialog_response), req);
+    gtk_window_present (GTK_WINDOW (dialog));
+}
+
+static void
+key_list_view_keys_selected (const gchar *keys, gpointer user_data)
+{
+    StringConfigData *data = static_cast<StringConfigData *> (user_data);
+
+    if (!strcmp (keys, data->value.c_str ()))
+        return;
+
+    data->value = keys;
+
+    // The list may have been refiltered while the dialog was open, so find
+    // the row again instead of keeping an iter.
+    GtkTreeModel *model = gtk_tree_view_get_model (
+        GTK_TREE_VIEW (__widget_key_list_view));
+    GtkTreeIter iter;
+    gboolean valid = gtk_tree_model_get_iter_first (model, &iter);
+    while (valid) {
+        StringConfigData *row_data = NULL;
+        gtk_tree_model_get (model, &iter, COLUMN_DATA, &row_data, -1);
+        if (row_data == data) {
+            gtk_list_store_set (GTK_LIST_STORE (model), &iter,
+                                COLUMN_VALUE, data->value.c_str (),
+                                -1);
+            break;
+        }
+        valid = gtk_tree_model_iter_next (model, &iter);
+    }
+
+    gtk_combo_box_set_active (GTK_COMBO_BOX (__widget_key_theme_menu),
+                              KEY_THEME_INDEX_USER_DEFINED);
+    data->changed = true;
+    __config_changed = true;
+}
+
 static void
 key_list_view_popup_key_selection (GtkTreeView *treeview)
 {
@@ -863,43 +855,10 @@ key_list_view_popup_key_selection (GtkTreeView *treeview)
     gtk_tree_model_get (model, &iter,
                         COLUMN_DATA, &data,
                         -1);
-    if (data) {
-        GtkWidget *dialog = scim_key_selection_dialog_new (_(data->title));
-        gint result;
-
-        scim_key_selection_dialog_set_keys
-            (SCIM_KEY_SELECTION_DIALOG (dialog),
-             data->value.c_str());
-
-        result = gtk_dialog_run (GTK_DIALOG (dialog));
-
-        if (result == GTK_RESPONSE_OK) {
-            const gchar *keys = scim_key_selection_dialog_get_keys
-                (SCIM_KEY_SELECTION_DIALOG (dialog));
-
-            if (!keys) keys = "";
-
-            if (strcmp (keys, data->value.c_str())) {
-                data->value = keys;
-                gtk_list_store_set (GTK_LIST_STORE (model), &iter,
-                                    COLUMN_VALUE, data->value.c_str(),
-                                    -1);
-#if GTK_CHECK_VERSION(2, 4, 0)
-                gtk_combo_box_set_active(
-                    GTK_COMBO_BOX (__widget_key_theme_menu),
-                    KEY_THEME_INDEX_USER_DEFINED);
-#else
-                gtk_option_menu_set_history (
-                    GTK_OPTION_MENU (__widget_key_theme_menu),
-                    KEY_THEME_INDEX_USER_DEFINED);
-#endif
-                data->changed = true;
-                __config_changed = true;
-            }
-        }
-
-        gtk_widget_destroy (dialog);
-    }
+    if (data)
+        run_key_selection_dialog (GTK_WIDGET (treeview), _(data->title),
+                                  data->value.c_str (),
+                                  key_list_view_keys_selected, data);
 }
 
 static GtkWidget *
@@ -907,67 +866,63 @@ create_common_page (void)
 {
     GtkWidget *vbox, *table, *widget, *label;
 
-#if GTK_CHECK_VERSION(3, 0, 0)
     vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-#else
-    vbox = gtk_vbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER(vbox), 8);
-    gtk_widget_show (vbox);
+    gtk_widget_set_margin_start (vbox, 8);
+    gtk_widget_set_margin_end (vbox, 8);
+    gtk_widget_set_margin_top (vbox, 8);
+    gtk_widget_set_margin_bottom (vbox, 8);
 
-    table = gtk_table_new (8, 2, FALSE);
-    gtk_box_pack_start (GTK_BOX (vbox), table, FALSE, FALSE, 0);
-    gtk_widget_show (table);
+    table = gtk_grid_new ();
+    gtk_box_append (GTK_BOX (vbox), table);
 
     /* default modes label */
-    create_subgroup_label (_("<b>Default Modes</b>"), GTK_TABLE (table), 0);
+    create_subgroup_label (_("<b>Default Modes</b>"), GTK_WIDGET (table), 0);
 
     /* input mode */
     widget = create_option_menu (SCIM_ANTHY_CONFIG_INPUT_MODE,
                                  (gpointer) &input_modes,
-                                 GTK_TABLE (table), 1);
+                                 GTK_WIDGET (table), 1);
     set_left_padding (widget, 20);
 
     /* typing method */
     widget = create_option_menu (SCIM_ANTHY_CONFIG_TYPING_METHOD,
                                  (gpointer) &typing_methods,
-                                 GTK_TABLE (table), 2);
+                                 GTK_WIDGET (table), 2);
     set_left_padding (widget, 20);
 
     /* conversion mode */
     widget = create_option_menu (SCIM_ANTHY_CONFIG_CONVERSION_MODE,
                                  (gpointer) &conversion_modes,
-                                 GTK_TABLE (table), 3);
+                                 GTK_WIDGET (table), 3);
     set_left_padding (widget, 20);
 
 #if 0
     /* behavior on focus out */
     widget = create_option_menu (SCIM_ANTHY_CONFIG_BEHAVIOR_ON_FOCUS_OUT,
                                  (gpointer) &behavior_on_focus_out,
-                                 GTK_TABLE (table), 4);
+                                 GTK_WIDGET (table), 4);
 #endif
 
     // padding
-    label = gtk_alignment_new (0.0, 0.0, 1.0, 1.0);
-    gtk_alignment_set_padding (GTK_ALIGNMENT (label), 2, 2, 0, 0);
-    gtk_table_attach (GTK_TABLE (table), label,
-                      0, 4, 4, 5,
-                      (GtkAttachOptions) GTK_FILL,
-                      (GtkAttachOptions) GTK_FILL,
-                      4, 4);
-    gtk_widget_show (label);
+    label = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_size_request (label, -1, 4);
+    gtk_grid_attach (GTK_GRID (table), label, 0, 4, 4, 1);
+    gtk_widget_set_margin_start (label, 4);
+    gtk_widget_set_margin_end (label, 4);
+    gtk_widget_set_margin_top (label, 4);
+    gtk_widget_set_margin_bottom (label, 4);
 
     /* Prediction label */
-    create_subgroup_label (_("<b>Input Prediction</b>"), GTK_TABLE (table), 5);
+    create_subgroup_label (_("<b>Input Prediction</b>"), GTK_WIDGET (table), 5);
 
     /* predict while inputting */
     widget = create_check_button (SCIM_ANTHY_CONFIG_PREDICT_ON_INPUT,
-                                  GTK_TABLE (table), 6);
+                                  GTK_WIDGET (table), 6);
     set_left_padding (widget, 20);
 
     /* use direct select keys */
     widget = create_check_button (SCIM_ANTHY_CONFIG_USE_DIRECT_KEY_ON_PREDICT,
-                                  GTK_TABLE (table), 7);
+                                  GTK_WIDGET (table), 7);
     set_left_padding (widget, 20);
 
     return vbox;
@@ -978,42 +933,39 @@ create_symbols_page (void)
 {
     GtkWidget *vbox, *table, *widget;
 
- #if GTK_CHECK_VERSION(3, 0, 0)
     vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-#else   
-    vbox = gtk_vbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER(vbox), 8);
-    gtk_widget_show (vbox);
+    gtk_widget_set_margin_start (vbox, 8);
+    gtk_widget_set_margin_end (vbox, 8);
+    gtk_widget_set_margin_top (vbox, 8);
+    gtk_widget_set_margin_bottom (vbox, 8);
 
-    table = gtk_table_new (7, 2, FALSE);
-    gtk_box_pack_start (GTK_BOX (vbox), table, FALSE, FALSE, 0);
-    gtk_widget_show (table);
+    table = gtk_grid_new ();
+    gtk_box_append (GTK_BOX (vbox), table);
 
     /* period style */
     widget = create_option_menu (SCIM_ANTHY_CONFIG_PERIOD_STYLE,
                                  (gpointer) &period_styles,
-                                 GTK_TABLE (table), 3);
+                                 GTK_WIDGET (table), 3);
 
     /* symbol style */
     widget = create_option_menu (SCIM_ANTHY_CONFIG_SYMBOL_STYLE,
                                  (gpointer) &symbol_styles,
-                                 GTK_TABLE (table), 4);
+                                 GTK_WIDGET (table), 4);
 
     /* space_style */
     widget = create_option_menu (SCIM_ANTHY_CONFIG_SPACE_TYPE,
                                  (gpointer) &space_types,
-                                 GTK_TABLE (table), 5);
+                                 GTK_WIDGET (table), 5);
 
     /* ten key_style */
     widget = create_option_menu (SCIM_ANTHY_CONFIG_TEN_KEY_TYPE,
                                  (gpointer) &ten_key_types,
-                                 GTK_TABLE (table), 6);
+                                 GTK_WIDGET (table), 6);
 
     /* behavior on period */
     widget = create_option_menu (SCIM_ANTHY_CONFIG_BEHAVIOR_ON_PERIOD,
                                  (gpointer) &behavior_on_period,
-                                 GTK_TABLE (table), 7);
+                                 GTK_WIDGET (table), 7);
 
     return vbox;
 }
@@ -1023,33 +975,30 @@ create_keyboard_page (void)
 {
     GtkWidget *vbox, *hbox;
 
-#if GTK_CHECK_VERSION(3, 0, 0)
     vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-#else
-    vbox = gtk_vbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER(vbox), 8);
-    gtk_widget_show (vbox);
+    gtk_widget_set_margin_start (vbox, 8);
+    gtk_widget_set_margin_end (vbox, 8);
+    gtk_widget_set_margin_top (vbox, 8);
+    gtk_widget_set_margin_bottom (vbox, 8);
 
-#if GTK_CHECK_VERSION(3, 0, 0)
     hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-#else
-    hbox = gtk_hbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER (hbox), 4);
-    gtk_box_pack_start (GTK_BOX (vbox), hbox, FALSE, FALSE, 0);
-    gtk_widget_show(hbox);
+    gtk_widget_set_margin_start (hbox, 4);
+    gtk_widget_set_margin_end (hbox, 4);
+    gtk_widget_set_margin_top (hbox, 4);
+    gtk_widget_set_margin_bottom (hbox, 4);
+    gtk_box_append (GTK_BOX (vbox), hbox);
 
     // category menu
     GtkWidget *label = gtk_label_new_with_mnemonic (_("_Group:"));
-    gtk_box_pack_start (GTK_BOX (hbox), label, FALSE, FALSE, 2);
-    gtk_widget_show (label);
+    gtk_box_append (GTK_BOX (hbox), label);
+    gtk_widget_set_margin_start (label, 2);
+    gtk_widget_set_margin_end (label, 2);
 
-#if GTK_CHECK_VERSION(2, 4, 0)
     GtkWidget *omenu = gtk_combo_box_text_new ();
     __widget_key_categories_menu = omenu;
-    gtk_box_pack_start (GTK_BOX (hbox), omenu, FALSE, FALSE, 2);
-    gtk_widget_show (omenu);
+    gtk_box_append (GTK_BOX (hbox), omenu);
+    gtk_widget_set_margin_start (omenu, 2);
+    gtk_widget_set_margin_end (omenu, 2);
 
     gtk_label_set_mnemonic_widget (GTK_LABEL (label), omenu);
 
@@ -1066,72 +1015,47 @@ create_keyboard_page (void)
     gtk_combo_box_text_append_text
         (GTK_COMBO_BOX_TEXT (omenu),
         _("Search by key"));
-#else
-    GtkWidget *omenu = gtk_option_menu_new ();
-    __widget_key_categories_menu = omenu;
-    gtk_box_pack_start (GTK_BOX (hbox), omenu, FALSE, FALSE, 2);
-    gtk_widget_show (omenu);
-
-    gtk_label_set_mnemonic_widget (GTK_LABEL (label), omenu);
-
-    GtkWidget *menu = gtk_menu_new ();
-
-    GtkWidget *menuitem;
-
-    menuitem = gtk_menu_item_new_with_label (_("All"));
-    gtk_menu_shell_append (GTK_MENU_SHELL (menu), menuitem);
-    gtk_widget_show (menuitem);
-
-    for (unsigned int i = 0; i < __key_conf_pages_num; i++) {
-        menuitem = gtk_menu_item_new_with_label (_(__key_conf_pages[i].label));
-        gtk_menu_shell_append (GTK_MENU_SHELL (menu), menuitem);
-        gtk_widget_show (menuitem);
-    }
-
-    menuitem = gtk_menu_item_new_with_label (_("Search by key"));
-    gtk_menu_shell_append (GTK_MENU_SHELL (menu), menuitem);
-    gtk_widget_show (menuitem);
-
-    gtk_option_menu_set_menu (GTK_OPTION_MENU (omenu), menu);
-    gtk_widget_show (menu);
-#endif 
 
     GtkWidget *entry = gtk_entry_new ();
     __widget_key_filter = entry;
     gtk_editable_set_editable (GTK_EDITABLE (entry), FALSE);
-    gtk_box_pack_start (GTK_BOX (hbox), entry, TRUE, TRUE, 2);
-    gtk_widget_show(entry);
+    gtk_box_append (GTK_BOX (hbox), entry);
+    gtk_widget_set_hexpand (entry, TRUE);
+    gtk_widget_set_margin_start (entry, 2);
+    gtk_widget_set_margin_end (entry, 2);
 
     GtkWidget *button = gtk_button_new_with_label ("...");
     __widget_key_filter_button = button;
     g_signal_connect (G_OBJECT (button), "clicked",
                       G_CALLBACK (on_key_filter_selection_clicked), entry);
-    gtk_box_pack_start (GTK_BOX (hbox), button, FALSE, FALSE, 2);
-    gtk_widget_show (button);
+    gtk_box_append (GTK_BOX (hbox), button);
+    gtk_widget_set_margin_start (button, 2);
+    gtk_widget_set_margin_end (button, 2);
 
     // key bindings label
-#if GTK_CHECK_VERSION(3, 0, 0)
     hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-#else
-    hbox = gtk_hbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER (hbox), 4);
-    gtk_box_pack_start (GTK_BOX (vbox), hbox, FALSE, FALSE, 0);
-    gtk_widget_show(hbox);
+    gtk_widget_set_margin_start (hbox, 4);
+    gtk_widget_set_margin_end (hbox, 4);
+    gtk_widget_set_margin_top (hbox, 4);
+    gtk_widget_set_margin_bottom (hbox, 4);
+    gtk_box_append (GTK_BOX (vbox), hbox);
 
     label = gtk_label_new_with_mnemonic (_("_Key bindings:"));
-    gtk_box_pack_start (GTK_BOX (hbox), label, FALSE, FALSE, 0);
-    gtk_widget_show (label);
+    gtk_box_append (GTK_BOX (hbox), label);
 
     // key bindings view
-    GtkWidget *scrwin = gtk_scrolled_window_new (NULL, NULL);
-    gtk_scrolled_window_set_shadow_type (GTK_SCROLLED_WINDOW (scrwin),
-                                         GTK_SHADOW_IN);
-    gtk_container_set_border_width (GTK_CONTAINER (scrwin), 4);
+    GtkWidget *scrwin = gtk_scrolled_window_new ();
+    gtk_scrolled_window_set_has_frame (GTK_SCROLLED_WINDOW (scrwin), TRUE);
+    gtk_widget_set_margin_start (scrwin, 4);
+    gtk_widget_set_margin_end (scrwin, 4);
+    gtk_widget_set_margin_top (scrwin, 4);
+    gtk_widget_set_margin_bottom (scrwin, 4);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW (scrwin),
                                    GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-    gtk_box_pack_start (GTK_BOX (vbox), scrwin, TRUE, TRUE, 2);
-    gtk_widget_show (scrwin);
+    gtk_box_append (GTK_BOX (vbox), scrwin);
+    gtk_widget_set_vexpand (scrwin, TRUE);
+    gtk_widget_set_margin_top (scrwin, 2);
+    gtk_widget_set_margin_bottom (scrwin, 2);
 
     GtkListStore *store = gtk_list_store_new (N_COLUMNS,
                                               G_TYPE_STRING,
@@ -1141,8 +1065,7 @@ create_keyboard_page (void)
     GtkWidget *treeview = gtk_tree_view_new_with_model (GTK_TREE_MODEL (store));
     __widget_key_list_view = treeview;
     gtk_widget_set_size_request (treeview, -1, 130);
-    gtk_container_add (GTK_CONTAINER (scrwin), treeview);
-    gtk_widget_show (treeview);
+    gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrwin), treeview);
 
     gtk_label_set_mnemonic_widget (GTK_LABEL (label), treeview);
 
@@ -1177,37 +1100,31 @@ create_keyboard_page (void)
     // connect signals
     g_signal_connect (G_OBJECT (omenu), "changed",
                       G_CALLBACK (on_key_category_menu_changed), treeview);
-    g_signal_connect (G_OBJECT (treeview), "key-press-event",
-                      G_CALLBACK (on_key_list_view_key_press), treeview);
-    g_signal_connect (G_OBJECT (treeview), "button-press-event",
-                      G_CALLBACK (on_key_list_view_button_press), treeview);
+    g_signal_connect (G_OBJECT (treeview), "row-activated",
+                      G_CALLBACK (on_key_list_view_row_activated), NULL);
     g_signal_connect (G_OBJECT (selection), "changed",
                       G_CALLBACK (on_key_list_selection_changed), treeview);
 
-#if GTK_CHECK_VERSION(3, 0, 0)
     hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-#else
-    hbox = gtk_hbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER (hbox), 4);
-    gtk_box_pack_start (GTK_BOX (vbox), hbox, FALSE, FALSE, 0);
-    gtk_widget_show(hbox);
+    gtk_widget_set_margin_start (hbox, 4);
+    gtk_widget_set_margin_end (hbox, 4);
+    gtk_widget_set_margin_top (hbox, 4);
+    gtk_widget_set_margin_bottom (hbox, 4);
+    gtk_box_append (GTK_BOX (vbox), hbox);
 
     // for key bind theme
     label = gtk_label_new_with_mnemonic (_("Key bindings _theme:"));
-    gtk_box_pack_start (GTK_BOX (hbox), label, FALSE, FALSE, 2);
-    gtk_widget_show (label);
+    gtk_box_append (GTK_BOX (hbox), label);
+    gtk_widget_set_margin_start (label, 2);
+    gtk_widget_set_margin_end (label, 2);
 
-#if GTK_CHECK_VERSION(2, 4, 0)
     omenu = gtk_combo_box_text_new ();
-#else
-    omenu = gtk_option_menu_new ();
-#endif
     __widget_key_theme_menu = omenu;
     g_signal_connect (G_OBJECT (omenu), "changed",
                       G_CALLBACK (on_key_theme_menu_changed), NULL);
-    gtk_box_pack_start (GTK_BOX (hbox), omenu, FALSE, FALSE, 2);
-    gtk_widget_show (omenu);
+    gtk_box_append (GTK_BOX (hbox), omenu);
+    gtk_widget_set_margin_start (omenu, 2);
+    gtk_widget_set_margin_end (omenu, 2);
 
     gtk_label_set_mnemonic_widget (GTK_LABEL(label), omenu);
 
@@ -1216,9 +1133,12 @@ create_keyboard_page (void)
     __widget_choose_keys_button = button;
     g_signal_connect (G_OBJECT (button), "clicked",
                       G_CALLBACK (on_choose_keys_button_clicked), treeview);
-    gtk_box_pack_end (GTK_BOX (hbox), button, FALSE, FALSE, 2);
+    gtk_box_append (GTK_BOX (hbox), button);
+    gtk_widget_set_hexpand (button, TRUE);
+    gtk_widget_set_halign (button, GTK_ALIGN_END);
+    gtk_widget_set_margin_start (button, 2);
+    gtk_widget_set_margin_end (button, 2);
     gtk_widget_set_sensitive (button, false);
-    gtk_widget_show (button);
 
     // clean
     g_object_unref (G_OBJECT (store));
@@ -1231,45 +1151,41 @@ create_learning_page ()
 {
     GtkWidget *vbox, *table, *widget, *label;
 
-#if GTK_CHECK_VERSION(3, 0, 0)
     vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-#else
-    vbox = gtk_vbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER(vbox), 8);
-    gtk_widget_show (vbox);
+    gtk_widget_set_margin_start (vbox, 8);
+    gtk_widget_set_margin_end (vbox, 8);
+    gtk_widget_set_margin_top (vbox, 8);
+    gtk_widget_set_margin_bottom (vbox, 8);
 
-    table = gtk_table_new (8, 4, FALSE);
-    gtk_box_pack_start (GTK_BOX (vbox), table, FALSE, FALSE, 0);
-    gtk_widget_show (table);
+    table = gtk_grid_new ();
+    gtk_box_append (GTK_BOX (vbox), table);
 
     create_subgroup_label (_("<b>Enable/Disable Learning</b>"),
-                           GTK_TABLE (table), 0);
+                           GTK_WIDGET (table), 0);
 
     /* maual commit */
     widget = create_check_button (SCIM_ANTHY_CONFIG_LEARN_ON_MANUAL_COMMIT,
-                                  GTK_TABLE (table), 1);
+                                  GTK_WIDGET (table), 1);
     set_left_padding (widget, 20);
 
     /* auto commit */
     widget = create_check_button (SCIM_ANTHY_CONFIG_LEARN_ON_AUTO_COMMIT,
-                                  GTK_TABLE (table), 2);
+                                  GTK_WIDGET (table), 2);
     set_left_padding (widget, 20);
 
     // padding
-    label = gtk_alignment_new (0.0, 0.0, 1.0, 1.0);
-    gtk_alignment_set_padding (GTK_ALIGNMENT (label), 2, 2, 0, 0);
-    gtk_table_attach (GTK_TABLE (table), label,
-                      0, 4, 3, 4,
-                      (GtkAttachOptions) GTK_FILL,
-                      (GtkAttachOptions) GTK_FILL,
-                      4, 4);
-    gtk_widget_show (label);
+    label = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_size_request (label, -1, 4);
+    gtk_grid_attach (GTK_GRID (table), label, 0, 3, 4, 1);
+    gtk_widget_set_margin_start (label, 4);
+    gtk_widget_set_margin_end (label, 4);
+    gtk_widget_set_margin_top (label, 4);
+    gtk_widget_set_margin_bottom (label, 4);
 
     /* key preference */
     create_subgroup_label (_("<b>Key Preferences to Commit "
                              "with Reversing Learning Preference</b>"),
-                           GTK_TABLE (table), 4);
+                           GTK_WIDGET (table), 4);
 
     StringConfigData *entries[3];
     entries [0] = find_string_config_entry (
@@ -1284,10 +1200,10 @@ create_learning_page ()
          i++)
     {
         StringConfigData *entry = entries[i];
-        widget = create_entry (entry->key, GTK_TABLE (table), i + 5);
+        widget = create_entry (entry->key, GTK_WIDGET (table), i + 5);
         set_left_padding (widget, 20);
         gtk_editable_set_editable (GTK_EDITABLE (widget), FALSE);
-        create_key_select_button (entry->key, GTK_TABLE (table), i + 5);
+        create_key_select_button (entry->key, GTK_WIDGET (table), i + 5);
     }
 
     return vbox;
@@ -1299,47 +1215,50 @@ create_dict_page (void)
     GtkWidget *table, *button;
     StringConfigData *entry;
 
-    table = gtk_table_new (4, 4, FALSE);
-    gtk_container_set_border_width (GTK_CONTAINER(table), 8);
-    gtk_widget_show (table);
+    table = gtk_grid_new ();
+    gtk_widget_set_margin_start (table, 8);
+    gtk_widget_set_margin_end (table, 8);
+    gtk_widget_set_margin_top (table, 8);
+    gtk_widget_set_margin_bottom (table, 8);
 
     // encoding of dictionary
     create_option_menu (SCIM_ANTHY_CONFIG_DICT_ENCODING,
                         (gpointer) &dict_encoding,
-                        GTK_TABLE (table), 0);
+                        GTK_WIDGET (table), 0);
 
     // dict admin command
     create_entry (SCIM_ANTHY_CONFIG_DICT_ADMIN_COMMAND,
-                  GTK_TABLE (table), 1);
+                  GTK_WIDGET (table), 1);
     entry = find_string_config_entry (SCIM_ANTHY_CONFIG_DICT_ADMIN_COMMAND);
 
     button = gtk_button_new_with_mnemonic (_("_Launch"));
-    gtk_table_attach (GTK_TABLE (table), GTK_WIDGET (button),
-                      2, 3, 1, 2,
-                      (GtkAttachOptions) 0,
-                      (GtkAttachOptions) 0,
-                      4, 4);
+    gtk_grid_attach (GTK_GRID (table), GTK_WIDGET (button), 2, 1, 1, 1);
+    gtk_widget_set_margin_start (GTK_WIDGET (button), 4);
+    gtk_widget_set_margin_end (GTK_WIDGET (button), 4);
+    gtk_widget_set_margin_top (GTK_WIDGET (button), 4);
+    gtk_widget_set_margin_bottom (GTK_WIDGET (button), 4);
     g_signal_connect (G_OBJECT (button), "clicked",
                       G_CALLBACK (on_dict_launch_button_clicked), entry);
     //gtk_widget_show (button);
 
     // add word command
     create_entry (SCIM_ANTHY_CONFIG_ADD_WORD_COMMAND,
-                  GTK_TABLE (table), 2);
+                  GTK_WIDGET (table), 2);
     entry = find_string_config_entry (SCIM_ANTHY_CONFIG_ADD_WORD_COMMAND);
 
     button = gtk_button_new_with_mnemonic (_("_Launch"));
-    gtk_table_attach (GTK_TABLE (table), GTK_WIDGET (button),
-                      2, 3, 2, 3,
-                      (GtkAttachOptions) 0,
-                      (GtkAttachOptions) 0, 4, 4);
+    gtk_grid_attach (GTK_GRID (table), GTK_WIDGET (button), 2, 2, 1, 1);
+    gtk_widget_set_margin_start (GTK_WIDGET (button), 4);
+    gtk_widget_set_margin_end (GTK_WIDGET (button), 4);
+    gtk_widget_set_margin_top (GTK_WIDGET (button), 4);
+    gtk_widget_set_margin_bottom (GTK_WIDGET (button), 4);
     g_signal_connect (G_OBJECT (button), "clicked",
                       G_CALLBACK (on_dict_launch_button_clicked), entry);
     //gtk_widget_show (button);
 
     // add yomi option
     create_entry (SCIM_ANTHY_CONFIG_ADD_WORD_COMMAND_YOMI_OPTION,
-                  GTK_TABLE(table), 3);
+                  GTK_WIDGET(table), 3);
     entry = find_string_config_entry (SCIM_ANTHY_CONFIG_ADD_WORD_COMMAND_YOMI_OPTION);
 
     return table;
@@ -1350,25 +1269,22 @@ create_candidates_window_page (void)
 {
     GtkWidget *vbox, *widget, *widget2, *table;
 
-#if GTK_CHECK_VERSION(3, 0, 0)
     vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-#else
-    vbox = gtk_vbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER(vbox), 8);
-    gtk_widget_show (vbox);
+    gtk_widget_set_margin_start (vbox, 8);
+    gtk_widget_set_margin_end (vbox, 8);
+    gtk_widget_set_margin_top (vbox, 8);
+    gtk_widget_set_margin_bottom (vbox, 8);
 
-    table = gtk_table_new (2, 2, FALSE);
-    gtk_box_pack_start (GTK_BOX (vbox), table, FALSE, FALSE, 0);
-    gtk_widget_show (table);
+    table = gtk_grid_new ();
+    gtk_box_append (GTK_BOX (vbox), table);
 
     /* use custom lookup window */
     widget = create_check_button (SCIM_ANTHY_CONFIG_USE_CUSTOM_LOOKUP_WINDOW,
-                                  GTK_TABLE (table), 0);
+                                  GTK_WIDGET (table), 0);
 
     /* show diction */
     widget2 = create_check_button (SCIM_ANTHY_CONFIG_ENABLE_DICTION,
-                                   GTK_TABLE (table), 1);
+                                   GTK_WIDGET (table), 1);
     set_left_padding (widget2, 20);
     gtk_widget_set_sensitive (
         widget2,
@@ -1380,19 +1296,19 @@ create_candidates_window_page (void)
 
     /* show candidates label */
     create_check_button (SCIM_ANTHY_CONFIG_SHOW_CANDIDATES_LABEL,
-                         GTK_TABLE (table), 2);
+                         GTK_WIDGET (table), 2);
 
     /* close candidate window on select */
     create_check_button (SCIM_ANTHY_CONFIG_CLOSE_CAND_WIN_ON_SELECT,
-                         GTK_TABLE (table), 3);
+                         GTK_WIDGET (table), 3);
 
     /* number of triggers until show candidates window */
     create_spin_button (SCIM_ANTHY_CONFIG_CAND_WIN_PAGE_SIZE,
-                        GTK_TABLE (table), 4);
+                        GTK_WIDGET (table), 4);
 
     /* number of triggers until show candidates window */
     create_spin_button (SCIM_ANTHY_CONFIG_N_TRIGGERS_TO_SHOW_CAND_WIN,
-                        GTK_TABLE (table), 5);
+                        GTK_WIDGET (table), 5);
 
     return vbox;
 }
@@ -1402,69 +1318,61 @@ create_toolbar_page (void)
 {
     GtkWidget *vbox, *table, /* *hbox, *label,*/ *widget;
 
-#if GTK_CHECK_VERSION(3, 0, 0)
     vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-#else
-    vbox = gtk_vbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER(vbox), 8);
-    gtk_widget_show (vbox);
+    gtk_widget_set_margin_start (vbox, 8);
+    gtk_widget_set_margin_end (vbox, 8);
+    gtk_widget_set_margin_top (vbox, 8);
+    gtk_widget_set_margin_bottom (vbox, 8);
 
-    table = gtk_table_new (2, 2, FALSE);
-    gtk_box_pack_start (GTK_BOX (vbox), table, FALSE, FALSE, 0);
-    gtk_widget_show (table);
+    table = gtk_grid_new ();
+    gtk_box_append (GTK_BOX (vbox), table);
 
 #ifdef SCIM_ANTHY_BUILD_TRAY
     /* tray icon */
     create_check_button (SCIM_ANTHY_CONFIG_SHOW_TRAY_ICON,
-                         GTK_TABLE (table), 0);
+                         GTK_WIDGET (table), 0);
 #endif
 
     /* show/hide toolbar label */
     create_check_button (SCIM_ANTHY_CONFIG_SHOW_INPUT_MODE_LABEL,
-                         GTK_TABLE (table), 1);
+                         GTK_WIDGET (table), 1);
 
     create_check_button (SCIM_ANTHY_CONFIG_SHOW_TYPING_METHOD_LABEL,
-                         GTK_TABLE (table), 2);
+                         GTK_WIDGET (table), 2);
 
     create_check_button (SCIM_ANTHY_CONFIG_SHOW_CONVERSION_MODE_LABEL,
-                         GTK_TABLE (table), 3);
+                         GTK_WIDGET (table), 3);
 
     create_check_button (SCIM_ANTHY_CONFIG_SHOW_PERIOD_STYLE_LABEL,
-                         GTK_TABLE (table), 4);
+                         GTK_WIDGET (table), 4);
 
     create_check_button (SCIM_ANTHY_CONFIG_SHOW_SYMBOL_STYLE_LABEL,
-                         GTK_TABLE (table), 5);
+                         GTK_WIDGET (table), 5);
 
     /* dictionary menu */
     widget = create_check_button (SCIM_ANTHY_CONFIG_SHOW_DICT_LABEL,
-                                  GTK_TABLE (table), 6);
+                                  GTK_WIDGET (table), 6);
     g_signal_connect ((gpointer) widget, "toggled",
                       G_CALLBACK (on_dict_menu_label_toggled),
                       NULL);
 
 #if 0
-#if GTK_CHECK_VERSION(3, 0, 0)
     hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-#else
-    hbox = gtk_hbox_new (FALSE, 0);
-#endif
-    gtk_box_pack_start (GTK_BOX (vbox), hbox, FALSE, FALSE, 2);
-    gtk_widget_show (hbox);
+    gtk_box_append (GTK_BOX (vbox), hbox);
+    gtk_widget_set_margin_top (hbox, 2);
+    gtk_widget_set_margin_bottom (hbox, 2);
     label = gtk_label_new ("    ");
-    gtk_box_pack_start (GTK_BOX (hbox), label, FALSE, FALSE, 0);
+    gtk_box_append (GTK_BOX (hbox), label);
 
-    gtk_widget_show (label);
     widget = create_check_button (SCIM_ANTHY_CONFIG_SHOW_DICT_ADMIN_LABEL);
-    gtk_box_pack_start (GTK_BOX (hbox), widget, FALSE, FALSE, 0);
+    gtk_box_append (GTK_BOX (hbox), widget);
 
-    gtk_widget_show (label);
     widget = create_check_button (SCIM_ANTHY_CONFIG_SHOW_ADD_WORD_LABEL);
-    gtk_box_pack_start (GTK_BOX (hbox), widget, FALSE, FALSE, 0);
+    gtk_box_append (GTK_BOX (hbox), widget);
 #endif
 
     // set initial state
-    on_dict_menu_label_toggled (GTK_TOGGLE_BUTTON (widget), NULL);
+    on_dict_menu_label_toggled (GTK_CHECK_BUTTON (widget), NULL);
 
     return vbox;
 }
@@ -1474,95 +1382,68 @@ create_colors_page (void)
 {
     GtkWidget *vbox, *table, *omenu, *widget, *hbox; 
 
-#if GTK_CHECK_VERSION(3, 0, 0)
     vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-#else
-    vbox = gtk_vbox_new (FALSE, 0);
-#endif
-    gtk_container_set_border_width (GTK_CONTAINER(vbox), 8);
-    gtk_widget_show (vbox);
+    gtk_widget_set_margin_start (vbox, 8);
+    gtk_widget_set_margin_end (vbox, 8);
+    gtk_widget_set_margin_top (vbox, 8);
+    gtk_widget_set_margin_bottom (vbox, 8);
 
-    table = gtk_table_new (2, 3, FALSE);
-    gtk_box_pack_start (GTK_BOX (vbox), table, FALSE, FALSE, 0);
-    gtk_widget_show (table);
+    table = gtk_grid_new ();
+    gtk_box_append (GTK_BOX (vbox), table);
 
     /* preedit style */
     omenu = create_option_menu (SCIM_ANTHY_CONFIG_PREEDIT_STYLE,
-                                &preedit_style, GTK_TABLE (table), 0);
+                                &preedit_style, GTK_WIDGET (table), 0);
 
     /* preedit color */
-#if GTK_CHECK_VERSION(3, 0, 0)
     hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-#else
-    hbox = gtk_hbox_new (FALSE, 0);
-#endif
-    gtk_widget_show (hbox);
     widget = create_color_button (SCIM_ANTHY_CONFIG_PREEDIT_FG_COLOR);
-    gtk_box_pack_start (GTK_BOX (hbox), widget, FALSE, FALSE, 0);
-    gtk_table_attach (GTK_TABLE (table), hbox, 2, 3, 0, 1,
-                      (GtkAttachOptions) (GTK_FILL),
-                      (GtkAttachOptions) (GTK_FILL), 4, 4);
+    gtk_box_append (GTK_BOX (hbox), widget);
+    gtk_grid_attach (GTK_GRID (table), hbox, 2, 0, 1, 1);
+    gtk_widget_set_margin_start (hbox, 4);
+    gtk_widget_set_margin_end (hbox, 4);
+    gtk_widget_set_margin_top (hbox, 4);
+    gtk_widget_set_margin_bottom (hbox, 4);
     gtk_widget_set_sensitive (hbox, FALSE);
 
-#if GTK_CHECK_VERSION(2, 4, 0)
     g_signal_connect (G_OBJECT (omenu), "changed",
                       G_CALLBACK (on_preedit_style_menu_changed), hbox);
-#else
-    g_signal_connect ((gpointer) GTK_OPTION_MENU (omenu), "changed",
-                      G_CALLBACK (on_preedit_style_menu_changed), hbox);
-#endif
     
     /* conversion style */
     omenu = create_option_menu (SCIM_ANTHY_CONFIG_CONVERSION_STYLE,
-                                &preedit_style, GTK_TABLE (table), 1);
+                                &preedit_style, GTK_WIDGET (table), 1);
 
     /* conversion color */
-#if GTK_CHECK_VERSION(3, 0, 0)
     hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-#else
-    hbox = gtk_hbox_new (FALSE, 0);
-#endif
-    gtk_widget_show (hbox);
     widget = create_color_button (SCIM_ANTHY_CONFIG_CONVERSION_FG_COLOR);
-    gtk_box_pack_start (GTK_BOX (hbox), widget, FALSE, FALSE, 0);
-    gtk_table_attach (GTK_TABLE (table), hbox, 2, 3, 1, 2,
-                      (GtkAttachOptions) (GTK_FILL),
-                      (GtkAttachOptions) (GTK_FILL), 4, 4);
+    gtk_box_append (GTK_BOX (hbox), widget);
+    gtk_grid_attach (GTK_GRID (table), hbox, 2, 1, 1, 1);
+    gtk_widget_set_margin_start (hbox, 4);
+    gtk_widget_set_margin_end (hbox, 4);
+    gtk_widget_set_margin_top (hbox, 4);
+    gtk_widget_set_margin_bottom (hbox, 4);
     gtk_widget_set_sensitive (hbox, FALSE);
     
-#if GTK_CHECK_VERSION(2, 4, 0)
     g_signal_connect (G_OBJECT (omenu), "changed",
                       G_CALLBACK (on_preedit_style_menu_changed), hbox);
-#else
-    g_signal_connect ((gpointer) GTK_OPTION_MENU (omenu), "changed",
-                      G_CALLBACK (on_preedit_style_menu_changed), hbox);
-#endif
     
     /* selected segment style */
     omenu = create_option_menu (SCIM_ANTHY_CONFIG_SELECTED_SEGMENT_STYLE,
-                                &preedit_style, GTK_TABLE (table), 2);
+                                &preedit_style, GTK_WIDGET (table), 2);
 
     /* selected segment color */
-#if GTK_CHECK_VERSION(3, 0, 0)
     hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-#else
-    hbox = gtk_hbox_new (FALSE, 0);
-#endif
-    gtk_widget_show (hbox);
     widget = create_color_button (SCIM_ANTHY_CONFIG_SELECTED_SEGMENT_FG_COLOR);
-    gtk_box_pack_start (GTK_BOX (hbox), widget, FALSE, FALSE, 0);
-    gtk_table_attach (GTK_TABLE (table), hbox, 2, 3, 2, 3,
-                      (GtkAttachOptions) (GTK_FILL),
-                      (GtkAttachOptions) (GTK_FILL), 4, 4);
+    gtk_box_append (GTK_BOX (hbox), widget);
+    gtk_grid_attach (GTK_GRID (table), hbox, 2, 2, 1, 1);
+    gtk_widget_set_margin_start (hbox, 4);
+    gtk_widget_set_margin_end (hbox, 4);
+    gtk_widget_set_margin_top (hbox, 4);
+    gtk_widget_set_margin_bottom (hbox, 4);
     gtk_widget_set_sensitive (hbox, FALSE);
 
-#if GTK_CHECK_VERSION(2, 4, 0)
     g_signal_connect (G_OBJECT (omenu), "changed",
                       G_CALLBACK (on_preedit_style_menu_changed), hbox);
-#else
-    g_signal_connect ((gpointer) GTK_OPTION_MENU (omenu), "changed",
-                      G_CALLBACK (on_preedit_style_menu_changed), hbox);
-#endif
     
     return vbox;
 }
@@ -1573,12 +1454,7 @@ create_about_page ()
     GtkWidget *vbox, *label;
     gchar str[256];
 
-#if GTK_CHECK_VERSION(3, 0, 0)
     vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-#else
-    vbox = gtk_vbox_new (FALSE, 0);
-#endif
-    gtk_widget_show (vbox);
 
     g_snprintf (
         str, 256,
@@ -1598,8 +1474,8 @@ create_about_page ()
     label = gtk_label_new (NULL);
     gtk_label_set_justify (GTK_LABEL (label), GTK_JUSTIFY_CENTER);
     gtk_label_set_markup (GTK_LABEL (label), str);
-    gtk_box_pack_start (GTK_BOX (vbox), label, TRUE, TRUE, 0);
-    gtk_widget_show (label);
+    gtk_box_append (GTK_BOX (vbox), label);
+    gtk_widget_set_vexpand (label, TRUE);
 
     return vbox;
 }
@@ -1612,74 +1488,62 @@ create_setup_window (void)
     if (!window) {
         GtkWidget *notebook = gtk_notebook_new();
         gtk_notebook_popup_enable(GTK_NOTEBOOK(notebook));
-        gtk_widget_show (notebook);
         window = notebook;
         gtk_notebook_set_scrollable (GTK_NOTEBOOK (notebook), TRUE);
 
         // Create the common page.
         GtkWidget *page = create_common_page ();
         GtkWidget *label = gtk_label_new (_("Common"));
-        gtk_widget_show (label);
         gtk_notebook_append_page (GTK_NOTEBOOK (notebook), page, label);
 
         // Create the symbols page.
         page = create_symbols_page ();
         label = gtk_label_new (_("Symbols"));
-        gtk_widget_show (label);
         gtk_notebook_append_page (GTK_NOTEBOOK (notebook), page, label);
 
         // Create the key bind page.
         page = create_keyboard_page ();
         label = gtk_label_new (_("Key Bindings"));
-        gtk_widget_show (label);
         gtk_notebook_append_page (GTK_NOTEBOOK (notebook), page, label);
 
         // Create the romaji page.
         page = romaji_page_create_ui ();
         label = gtk_label_new (_("Romaji Typing"));
-        gtk_widget_show (label);
         gtk_notebook_append_page (GTK_NOTEBOOK (notebook), page, label);
 
         // Create the kana page.
         page = kana_page_create_ui ();
         label = gtk_label_new (_("Kana Typing"));
-        gtk_widget_show (label);
         gtk_notebook_append_page (GTK_NOTEBOOK (notebook), page, label);
 
         // Create the learning page.
         page = create_learning_page ();
         label = gtk_label_new (_("Learning"));
-        gtk_widget_show (label);
         gtk_notebook_append_page (GTK_NOTEBOOK (notebook), page, label);
 
         // Create the dictionary page.
         page = create_dict_page ();
         label = gtk_label_new (_("Dictionary"));
-        gtk_widget_show (label);
         gtk_notebook_append_page (GTK_NOTEBOOK (notebook), page, label);
 
         // Create the candidates widnow page.
         page = create_candidates_window_page ();
         label = gtk_label_new (_("Candidates Window"));
-        gtk_widget_show (label);
         gtk_notebook_append_page (GTK_NOTEBOOK (notebook), page, label);
 
         // Create the toolbar page.
         page = create_toolbar_page ();
         label = gtk_label_new (_("Toolbar"));
-        gtk_widget_show (label);
         gtk_notebook_append_page (GTK_NOTEBOOK (notebook), page, label);
 
         // Create the colors page.
         page = create_colors_page ();
         label = gtk_label_new (_("Colors"));
-        gtk_widget_show (label);
         gtk_notebook_append_page (GTK_NOTEBOOK (notebook), page, label);
 
         // Create the about page.
         page = create_about_page ();
         label = gtk_label_new (_("About"));
-        gtk_widget_show (label);
         gtk_notebook_append_page (GTK_NOTEBOOK (notebook), page, label);
 
         // for preventing enabling left arrow.
@@ -1695,10 +1559,9 @@ create_setup_window (void)
 static void
 setup_combo_value (GtkWidget *combo, const String & str)
 {
-#if GTK_CHECK_VERSION(2, 4, 0)
     ComboConfigCandidate *data
         = static_cast<ComboConfigCandidate*>
-        (g_object_get_data (G_OBJECT (gtk_bin_get_child (GTK_BIN (combo))),
+        (g_object_get_data (G_OBJECT (gtk_combo_box_get_child (GTK_COMBO_BOX (combo))),
                             DATA_POINTER_KEY));
 
     gint default_index = -1;
@@ -1709,27 +1572,6 @@ setup_combo_value (GtkWidget *combo, const String & str)
     }
     if (default_index != -1)
         gtk_combo_box_set_active (GTK_COMBO_BOX (combo), default_index);
-#else
-    GList *list = NULL;
-    const char *defval = NULL;
-
-    ComboConfigCandidate *data
-        = static_cast<ComboConfigCandidate*>
-        (g_object_get_data (G_OBJECT (GTK_COMBO(combo)->entry),
-                            DATA_POINTER_KEY));
-
-    for (unsigned int i = 0; data[i].label; i++) {
-        list = g_list_append (list, (gpointer) _(data[i].label));
-        if (!strcmp (data[i].data, str.c_str ()))
-            defval = _(data[i].label);
-    }
-
-    gtk_combo_set_popdown_strings (combo, list);
-    g_list_free (list);
-
-    if (defval)
-        gtk_entry_set_text (GTK_ENTRY (combo->entry), defval);
-#endif
 }
 
 static void
@@ -1741,11 +1583,7 @@ setup_option_menu_value (GtkWidget *omenu, const String & str)
 
     for (unsigned int i = 0; data[i].label; i++) {
         if (!strcmp (data[i].data, str.c_str ())) {
-#if GTK_CHECK_VERSION(2, 4, 0)
             gtk_combo_box_set_active (GTK_COMBO_BOX (omenu), i);
-#else
-            gtk_option_menu_set_history (omenu, i);
-#endif
             return;
         }
     }
@@ -1754,9 +1592,9 @@ setup_option_menu_value (GtkWidget *omenu, const String & str)
 static void
 setup_key_theme_menu (GtkWidget *omenu)
 {
-#if GTK_CHECK_VERSION(2, 4, 0)
-    gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (omenu), _("User defined"));
-    gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (omenu), _("Default"));
+    gtk_combo_box_text_remove_all (GTK_COMBO_BOX_TEXT (omenu));
+    theme_menu_append (omenu, KEY_THEME_INDEX_USER_DEFINED, _("User defined"));
+    theme_menu_append (omenu, KEY_THEME_INDEX_DEFAULT, _("Default"));
 
     gint active_index = KEY_THEME_INDEX_DEFAULT;
     bool check_list = false;
@@ -1778,7 +1616,7 @@ setup_key_theme_menu (GtkWidget *omenu)
         if (!it->get_entry_list (section, section_name))
             continue;
 
-        gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (omenu), _(it->get_title().c_str()));
+        theme_menu_append (omenu, i + 2, _(it->get_title().c_str()));
 
         if (check_list) {
             if (it->get_file_name () == __config_key_theme_file) {
@@ -1788,72 +1626,7 @@ setup_key_theme_menu (GtkWidget *omenu)
         }
     }
 
-    gtk_combo_box_set_active (GTK_COMBO_BOX (omenu), active_index);
-#else
-    GtkWidget *menu = gtk_menu_new ();
-    gtk_option_menu_set_menu (GTK_OPTION_MENU (omenu),
-                              menu);
-    gtk_widget_show (menu);
-
-    // create menu items
-    GtkWidget *menuitem = gtk_menu_item_new_with_label (_("User defined"));
-    gtk_menu_shell_append (GTK_MENU_SHELL (menu), menuitem);
-
-    menuitem = gtk_menu_item_new_with_label (_("Default"));
-    gtk_menu_shell_append (GTK_MENU_SHELL (menu), menuitem);
-    gtk_widget_show (menuitem);
-
-    StyleFiles::iterator it;
-    unsigned int i;
-    for (i = 0, it = __style_list.begin ();
-         it != __style_list.end ();
-         i++, it++)
-    {
-        const char *section_name = "KeyBindings";
-        StyleLines section;
-        if (!it->get_entry_list (section, section_name))
-            continue;
-
-        menuitem = gtk_menu_item_new_with_label (_(it->get_title().c_str()));
-        g_object_set_data (G_OBJECT (menuitem),
-                           INDEX_KEY, GINT_TO_POINTER (i));
-        gtk_menu_shell_append (GTK_MENU_SHELL (menu), menuitem);
-        gtk_widget_show (menuitem);
-    }
-
-    // set default value
-    g_signal_handlers_block_by_func (G_OBJECT (omenu),
-                                     (gpointer) (on_key_theme_menu_changed),
-                                     NULL);
-
-    gtk_option_menu_set_history (GTK_OPTION_MENU (omenu),
-                                 KEY_THEME_INDEX_DEFAULT);
-
-    if (__config_key_theme_file == __user_style_file.get_file_name () ||
-        __config_key_theme      == __user_style_file.get_title ())
-    {
-        gtk_option_menu_set_history (GTK_OPTION_MENU (omenu),
-                                     KEY_THEME_INDEX_USER_DEFINED);
-
-    } else {
-        GList *node, *list = gtk_container_get_children (GTK_CONTAINER (menu));
-        for (i = 2, node = g_list_next (g_list_next (list));
-             node;
-             i++, node = g_list_next (node))
-        {
-            gint idx = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (node->data),
-                                                           INDEX_KEY));
-            if (__style_list[idx].get_file_name () == __config_key_theme_file) {
-                gtk_option_menu_set_history (GTK_OPTION_MENU (omenu), i);
-                break;
-            }
-        }
-    }
-
-    g_signal_handlers_unblock_by_func (G_OBJECT (omenu),
-                                       (gpointer) (on_key_theme_menu_changed),
-                                       NULL);
-#endif
+    theme_menu_set_active (omenu, active_index);
     
 }
 
@@ -1863,7 +1636,7 @@ setup_widget_value (void)
     for (unsigned int i = 0; config_bool_common[i].key; i++) {
         BoolConfigData &entry = config_bool_common[i];
         if (entry.widget)
-            gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (entry.widget),
+            gtk_check_button_set_active (GTK_CHECK_BUTTON (entry.widget),
                                           entry.value);
     }
 
@@ -1876,31 +1649,25 @@ setup_widget_value (void)
 
     for (unsigned int i = 0; config_string_common[i].key; i++) {
         StringConfigData &entry = config_string_common[i];
-#if GTK_CHECK_VERSION(2, 4, 0)
         if (entry.widget && GTK_IS_COMBO_BOX (entry.widget)) {
-#else
-        if (entry.widget && GTK_IS_OPTION_MENU (entry.widget)) {
-#endif
             setup_option_menu_value (GTK_WIDGET (entry.widget), entry.value);
 
-#if GTK_CHECK_VERSION(2, 4, 0)
         } else if (entry.widget && GTK_IS_COMBO_BOX (entry.widget)) {
-#else
-        } else if (entry.widget && GTK_IS_COMBO (entry.widget)) {
-#endif
             setup_combo_value (GTK_WIDGET (entry.widget), entry.value);
         } else if (entry.widget && GTK_IS_ENTRY (entry.widget)) {
-            gtk_entry_set_text (GTK_ENTRY (entry.widget),
-                                entry.value.c_str ());
+            // GTK 4 emits "changed" mid-update and the handler rewrites
+            // the source string, so pass a copy.
+            const String text = entry.value;
+            gtk_editable_set_text (GTK_EDITABLE (entry.widget), text.c_str ());
         }
     }
 
     for (unsigned int j = 0; j < __key_conf_pages_num; j++) {
         for (unsigned int i = 0; __key_conf_pages[j].data[i].key; i++) {
             if (__key_conf_pages[j].data[i].widget) {
-                gtk_entry_set_text (
-                    GTK_ENTRY (__key_conf_pages[j].data[i].widget),
-                    __key_conf_pages[j].data[i].value.c_str ());
+                const String text = __key_conf_pages[j].data[i].value;
+                gtk_editable_set_text (GTK_EDITABLE (__key_conf_pages[j].data[i].widget),
+                                       text.c_str ());
             }
         }
     }
@@ -1913,15 +1680,9 @@ setup_widget_value (void)
         }
     }
 
-#if GTK_CHECK_VERSION(2, 4, 0)
     gtk_combo_box_set_active
         (GTK_COMBO_BOX (__widget_key_categories_menu),
          KEY_CATEGORY_INDEX_ALL);
-#else
-    gtk_option_menu_set_history
-        (GTK_OPTION_MENU (__widget_key_categories_menu),
-         KEY_CATEGORY_INDEX_ALL);
-#endif
     GtkTreeView *treeview = GTK_TREE_VIEW (__widget_key_list_view);
     GtkListStore *store = GTK_LIST_STORE (gtk_tree_view_get_model (treeview));
     gtk_list_store_clear (store);
@@ -2059,7 +1820,10 @@ load_config (const ConfigPointer &config)
     for (unsigned int i = 0; config_color_common[i].fg_key; i++)
         config_color_common[i].changed = false;
 
+    // Filling the theme menus reloads the selected tables; that is not a
+    // user change.
     __config_changed = false;
+    __style_changed  = false;
 }
 
 static void
@@ -2140,13 +1904,13 @@ query_changed (void)
 
 
 static void
-on_default_toggle_button_toggled (GtkToggleButton *togglebutton,
+on_default_toggle_button_toggled (GtkCheckButton  *togglebutton,
                                   gpointer         user_data)
 {
     BoolConfigData *entry = static_cast<BoolConfigData*> (user_data);
 
     if (entry) {
-        entry->value = gtk_toggle_button_get_active (togglebutton);
+        entry->value = gtk_check_button_get_active (togglebutton);
         entry->changed = true;
         __config_changed = true;
     }
@@ -2171,10 +1935,19 @@ on_default_editable_changed (GtkEditable *editable,
     StringConfigData *entry = static_cast <StringConfigData*> (user_data);
 
     if (entry) {
-        entry->value = String (gtk_entry_get_text (GTK_ENTRY (editable)));
+        entry->value = String (gtk_editable_get_text (GTK_EDITABLE (editable)));
         entry->changed = true;
         __config_changed = true;
     }
+}
+
+static void
+default_keys_selected (const gchar *keys, gpointer user_data)
+{
+    StringConfigData *data = static_cast <StringConfigData*> (user_data);
+
+    if (strcmp (keys, gtk_editable_get_text (GTK_EDITABLE (data->widget))))
+        gtk_editable_set_text (GTK_EDITABLE (data->widget), keys);
 }
 
 static void
@@ -2183,28 +1956,11 @@ on_default_key_selection_clicked (GtkButton *button,
 {
     StringConfigData *data = static_cast <StringConfigData*> (user_data);
 
-    if (data) {
-        GtkWidget *dialog = scim_key_selection_dialog_new (_(data->title));
-        gint result;
-
-        scim_key_selection_dialog_set_keys (
-            SCIM_KEY_SELECTION_DIALOG (dialog),
-            gtk_entry_get_text (GTK_ENTRY (data->widget)));
-
-        result = gtk_dialog_run (GTK_DIALOG (dialog));
-
-        if (result == GTK_RESPONSE_OK) {
-            const gchar *keys = scim_key_selection_dialog_get_keys (
-                            SCIM_KEY_SELECTION_DIALOG (dialog));
-
-            if (!keys) keys = "";
-
-            if (strcmp (keys, gtk_entry_get_text (GTK_ENTRY (data->widget))))
-                gtk_entry_set_text (GTK_ENTRY (data->widget), keys);
-        }
-
-        gtk_widget_destroy (dialog);
-    }
+    if (data)
+        run_key_selection_dialog (
+            GTK_WIDGET (button), _(data->title),
+            gtk_editable_get_text (GTK_EDITABLE (data->widget)),
+            default_keys_selected, data);
 }
 
 static void
@@ -2219,7 +1975,7 @@ on_default_combo_changed (GtkEditable *editable,
     if (!entry) return;
     if (!data) return;
 
-    const char *label =  gtk_entry_get_text (GTK_ENTRY (editable));
+    const char *label =  gtk_editable_get_text (GTK_EDITABLE (editable));
 
     for (unsigned int i = 0; data[i].label; i++) {
         if (label && !strcmp (_(data[i].label), label)) {
@@ -2243,11 +1999,7 @@ on_default_option_menu_changed (GtkWidget *omenu, gpointer user_data)
     if (!data) return;
 
     for (int i = 0; data[i].label; i++) {
-#if GTK_CHECK_VERSION(2, 4, 0)
         if (i == gtk_combo_box_get_active (GTK_COMBO_BOX (omenu))) {
-#else
-        if (i == gtk_option_menu_get_history (GTK_OPTION_MENU (omenu))) {
-#endif
             entry->value     = data[i].data;
             entry->changed   = true;
             __config_changed = true;
@@ -2261,11 +2013,7 @@ on_preedit_style_menu_changed (GtkWidget *omenu, gpointer user_data)
 {
     GtkWidget *widget = GTK_WIDGET (user_data);
 
-#if GTK_CHECK_VERSION(2, 4, 0)
     gint idx = gtk_combo_box_get_active (GTK_COMBO_BOX (omenu));
-#else
-    gint idx = gtk_option_menu_get_history (GTK_OPTION_MENU (omenu));
-#endif
 
     for (int i = 0; preedit_style[i].data && i <= idx; i++) {
         if (i == idx &&
@@ -2282,10 +2030,10 @@ on_preedit_style_menu_changed (GtkWidget *omenu, gpointer user_data)
 }
 
 static void
-on_dict_menu_label_toggled (GtkToggleButton *togglebutton,
+on_dict_menu_label_toggled (GtkCheckButton  *togglebutton,
                             gpointer         user_data)
 {
-    bool active = gtk_toggle_button_get_active (togglebutton);
+    bool active = gtk_check_button_get_active (togglebutton);
 
     BoolConfigData *entry;
     entry = find_bool_config_entry (SCIM_ANTHY_CONFIG_SHOW_DICT_ADMIN_LABEL);
@@ -2304,11 +2052,7 @@ on_key_category_menu_changed (GtkWidget *omenu, gpointer user_data)
 
     gtk_list_store_clear (store);
 
-#if GTK_CHECK_VERSION(2, 4, 0)
     gint idx = gtk_combo_box_get_active (GTK_COMBO_BOX (omenu));
-#else
-    gint idx = gtk_option_menu_get_history (GTK_OPTION_MENU (omenu));
-#endif
 
     bool use_filter = false;
 
@@ -2320,7 +2064,7 @@ on_key_category_menu_changed (GtkWidget *omenu, gpointer user_data)
     } else if (idx == KEY_CATEGORY_INDEX_SEARCH_BY_KEY) {
         // search by key
         use_filter = true;
-        const char *str = gtk_entry_get_text (GTK_ENTRY (__widget_key_filter));
+        const char *str = gtk_editable_get_text (GTK_EDITABLE (__widget_key_filter));
         for (unsigned int i = 0; i < __key_conf_pages_num; i++)
             append_key_bindings (treeview, i, str);
 
@@ -2337,22 +2081,12 @@ on_key_category_menu_changed (GtkWidget *omenu, gpointer user_data)
 static void
 on_key_theme_menu_changed (GtkWidget *omenu, gpointer user_data)
 {
-#if GTK_CHECK_VERSION(2, 4, 0)
-    gint idx = gtk_combo_box_get_active (GTK_COMBO_BOX (omenu));
+    gint idx = theme_menu_get_active (omenu);
     gint theme_idx = idx - 2; // user definad and default
-#else
-    gint idx = gtk_option_menu_get_history (GTK_OPTION_MENU (omenu));
-    GtkWidget *menu = gtk_option_menu_get_menu (omenu);
-    GList *list = gtk_container_get_children (GTK_CONTAINER (menu));
-    GtkWidget *menuitem = GTK_WIDGET (g_list_nth_data (list, idx));
 
-    if (!menuitem)
-        return;
+    if (idx < 0)
+        return; // the menu is being refilled
 
-    gint theme_idx = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (menuitem),
-                                                         INDEX_KEY));
-#endif
-    
     // clear all key bindings
     if (idx != 0) {
         for (unsigned int j = 0; j < __key_conf_pages_num; j++) {
@@ -2403,15 +2137,9 @@ on_key_theme_menu_changed (GtkWidget *omenu, gpointer user_data)
 
     // sync widgets
     if (idx != KEY_THEME_INDEX_USER_DEFINED) {
-#if GTK_CHECK_VERSION(2, 4, 0)
         gtk_combo_box_set_active
             (GTK_COMBO_BOX (__widget_key_categories_menu),
              KEY_CATEGORY_INDEX_ALL);
-#else
-        gtk_option_menu_set_history
-            (GTK_OPTION_MENU (__widget_key_categories_menu),
-             KEY_CATEGORY_INDEX_ALL);
-#endif
         gtk_widget_set_sensitive (__widget_key_filter, FALSE);
         gtk_widget_set_sensitive (__widget_key_filter_button, FALSE);
         GtkTreeModel *model;
@@ -2432,76 +2160,42 @@ on_key_theme_menu_changed (GtkWidget *omenu, gpointer user_data)
 }
 
 static void
+key_filter_selected (const gchar *keys, gpointer user_data)
+{
+    GtkEditable *entry = GTK_EDITABLE (user_data);
+
+    if (strcmp (keys, gtk_editable_get_text (entry)))
+        gtk_editable_set_text (entry, keys);
+
+    GtkTreeModel *model;
+    model = gtk_tree_view_get_model (
+        GTK_TREE_VIEW (__widget_key_list_view));
+    gtk_list_store_clear (GTK_LIST_STORE (model));
+    for (unsigned int i = 0; i < __key_conf_pages_num; i++)
+        append_key_bindings (GTK_TREE_VIEW (__widget_key_list_view),
+                             i, keys);
+}
+
+static void
 on_key_filter_selection_clicked (GtkButton *button,
                                  gpointer   user_data)
 {
-    GtkEntry *entry = static_cast <GtkEntry*> (user_data);
+    GtkWidget *entry = GTK_WIDGET (user_data);
 
-    if (entry) {
-        GtkWidget *dialog = scim_key_selection_dialog_new (_("Set key filter"));
-        gint result;
-
-        scim_key_selection_dialog_set_keys (
-            SCIM_KEY_SELECTION_DIALOG (dialog),
-            gtk_entry_get_text (entry));
-
-        result = gtk_dialog_run (GTK_DIALOG (dialog));
-
-        if (result == GTK_RESPONSE_OK) {
-            const gchar *keys = scim_key_selection_dialog_get_keys (
-                SCIM_KEY_SELECTION_DIALOG (dialog));
-
-            if (!keys) keys = "";
-
-            if (strcmp (keys, gtk_entry_get_text (entry)))
-                gtk_entry_set_text (entry, keys);
-
-            GtkTreeModel *model;
-            model = gtk_tree_view_get_model (
-                GTK_TREE_VIEW (__widget_key_list_view));
-            gtk_list_store_clear (GTK_LIST_STORE (model));
-            for (unsigned int i = 0; i < __key_conf_pages_num; i++)
-                append_key_bindings (GTK_TREE_VIEW (__widget_key_list_view),
-                                     i, keys);
-        }
-
-        gtk_widget_destroy (dialog);
-    }
+    if (entry)
+        run_key_selection_dialog (
+            GTK_WIDGET (button), _("Set key filter"),
+            gtk_editable_get_text (GTK_EDITABLE (entry)),
+            key_filter_selected, entry);
 }
 
-static gboolean
-on_key_list_view_key_press (GtkWidget *widget, GdkEventKey *event,
-                            gpointer user_data)
+static void
+on_key_list_view_row_activated (GtkTreeView       *treeview,
+                                GtkTreePath       *path,
+                                GtkTreeViewColumn *column,
+                                gpointer           user_data)
 {
-    GtkTreeView *treeview = GTK_TREE_VIEW (widget);
-
-    switch (event->keyval) {
-#if GTK_CHECK_VERSION(3, 0, 0)
-    case GDK_KEY_Return:
-    case GDK_KEY_KP_Enter:
-#else
-    case GDK_Return:
-    case GDK_KP_Enter:
-#endif
-        key_list_view_popup_key_selection (treeview);
-        break;
-    }
-
-    return FALSE;
-}
-
-static gboolean
-on_key_list_view_button_press (GtkWidget *widget, GdkEventButton *event,
-                               gpointer user_data)
-{
-    GtkTreeView *treeview = GTK_TREE_VIEW (widget);
-
-    if (event->type == GDK_2BUTTON_PRESS) {
-        key_list_view_popup_key_selection (treeview);
-        return TRUE;
-    }
-
-    return FALSE;
+    key_list_view_popup_key_selection (treeview);
 }
 
 static void
@@ -2536,18 +2230,18 @@ on_dict_launch_button_clicked (GtkButton *button, gpointer user_data)
     StringConfigData *entry = static_cast <StringConfigData*> (user_data);
 
     if (entry->widget) {
-        const char *command = gtk_entry_get_text (GTK_ENTRY (entry->widget));
+        const char *command = gtk_editable_get_text (GTK_EDITABLE (entry->widget));
         if (command && *command)
             util_launch_program (command);
     }
 }
 
 static void
-on_use_custom_lookup_window_toggled (GtkToggleButton *toggle_button,
+on_use_custom_lookup_window_toggled (GtkCheckButton *toggle_button,
                                      gpointer user_data)
 {
     GtkWidget *widget = GTK_WIDGET (user_data);
-    gboolean active = gtk_toggle_button_get_active (toggle_button);
+    gboolean active = gtk_check_button_get_active (toggle_button);
     gtk_widget_set_sensitive (widget, active);
 }
 
