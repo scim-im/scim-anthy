@@ -17,8 +17,7 @@
  *  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
-#ifndef __SCIM_ANTHY_CONVERSION_H__
-#define __SCIM_ANTHY_CONVERSION_H__
+#pragma once
 
 #define Uses_SCIM_ICONV
 #define Uses_SCIM_ATTRIBUTE
@@ -137,14 +136,13 @@ private:
 
     // status variables
     ConversionSegments  m_segments;
-    int                 m_start_id;    // number of commited segments
+    int                 m_start_id;    // number of committed segments
     int                 m_cur_segment; // relative position from m_start_id
     bool                m_predicting;
 };
 
 }
 
-#endif /* __SCIM_ANTHY_READING_H__ */
 /*
 vi:ts=4:nowrap:ai:expandtab
 */
