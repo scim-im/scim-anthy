@@ -18,14 +18,14 @@
  *  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
-#ifndef __SCIM_ANTHY_HELPER_H__
-#define __SCIM_ANTHY_HELPER_H__
+#pragma once
 
 #define Uses_SCIM_CONFIG_BASE
 #include <scim_trans_commands.h>
 #include <scim_helper.h>
 #include <gtk/gtk.h>
 #include <map>
+#include <vector>
 #include "scim_anthy_const.h"
 
 using namespace scim;
@@ -39,14 +39,6 @@ struct _scim_anthy_input_context
 };
 typedef struct _scim_anthy_input_context InputContext;
 
-struct _scim_anthy_candidate_label
-{
-    GtkWidget *label;
-    GtkWidget *event_box;
-    int       *index;
-};
-typedef struct _scim_anthy_candidate_label CandidateLabel;
-
 class AnthyHelper
 {
 public:
@@ -55,8 +47,12 @@ public:
 
     void attach_input_context   (InputContext input_context);
     InputContext get_input_context ();
-    void init                   (const ConfigPointer &config, const char *dsp);
+    void init                   (const ConfigPointer &config);
     void reload_config          (void);
+
+    // Whether the windows can be placed at the caret. GTK4 cannot place a
+    // toplevel itself; this helper does it through Xlib, so only on X11.
+    bool can_place_windows      (void) const;
 
     void show_aux_string        (void);
     void show_lookup_table      (void);
@@ -72,7 +68,7 @@ public:
     void update_note            (const WideString &str);
 
     void update_spot_location   (int x, int y);
-    void updated_screen          (int screen_num);
+    void updated_screen         (int screen_num);
 
 private:
     bool m_initialized;
@@ -83,20 +79,20 @@ private:
     /* config */
     ConfigPointer m_config;
 
-    /* fundamental information of screen */
     GdkDisplay *m_display;
-    GdkScreen *m_current_screen;
 
     int spot_location_x;
     int spot_location_y;
 
-    map< String, GdkColor > m_colors;
+    map< String, GdkRGBA > m_colors;
     map< String, String > m_default_colors;
 
-    map< String, PangoFontDescription* > m_fonts;
+    map< String, String > m_fonts;
     map< String, String > m_default_fonts;
 
-    /* herlper main window */
+    GtkCssProvider *m_css_provider;
+
+    /* helper main window */
     GtkWidget *m_helper_window;
     GtkWidget *m_helper_vbox;
     int m_helper_window_x;
@@ -104,36 +100,32 @@ private:
 
     /* aux string */
     bool m_aux_string_visible;
-    GtkWidget *m_aux_event_box;
     GtkWidget *m_aux_string_label;
 
     /* lookup table and candidates */
     int m_current_lookup_table_page_size;
     bool m_lookup_table_visible;
     GtkWidget *m_lookup_table_vbox;
-    CandidateLabel *m_candidates;
-    int m_allocated_candidate_num;
+    std::vector<GtkWidget *> m_candidates;
 
     /* note window */
     bool m_note_visible;
     GtkWidget *m_note_window;
-    GtkWidget *m_note_event_box;
     GtkWidget *m_note_label;
 
 private:
-    void free_all_font_descs       (void);
-    PangoFontDescription *get_font_desc_from_key (const String &key);
-    GdkColor get_color_from_key    (const String &key);
+    GdkRGBA get_color_from_key     (const String &key);
+    String  get_font_from_key      (const String &key);
 
-    void allocate_candidates_label(int size);
+    GtkWidget *create_popup_window (const char *css_class);
+    void move_window               (GtkWidget *window, int x, int y);
+    void get_screen_size           (int &width, int &height);
+    void get_widget_size           (GtkWidget *widget, int &width, int &height);
+
+    void allocate_candidates_label (int size);
 
     void move_helper_window_to_spot_location (void);
     void rearrange_helper_window    (void);
     void rearrange_note_window      (void);
-    void update_lookup_table_style (void);
-    void update_aux_string_style   (void);
-    void update_note_style         (void);
-    
+    void update_style               (void);
 };
-
-#endif /* __SCIM_ANTHY_HELPER_H__ */

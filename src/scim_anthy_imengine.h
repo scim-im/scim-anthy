@@ -24,8 +24,7 @@
  * Copyright (C) 2004 James Su <suzhe@tsinghua.org.cn>
  */
 
-#ifndef __SCIM_ANTHY_IMENGINE_H__
-#define __SCIM_ANTHY_IMENGINE_H__
+#pragma once
 
 #define Uses_SCIM_IMENGINE
 #define Uses_SCIM_CONFIG_BASE
@@ -107,6 +106,7 @@ public:
 
 protected:
     /* signal activation functions */
+    bool use_custom_lookup_window             (void) const;
     void show_aux_string_advanced             (void);
     void hide_aux_string_advanced             (void);
     void update_aux_string_advanced           (const WideString &str,
@@ -284,12 +284,12 @@ private:
 
     /* Helper */
     bool                  m_helper_started;
+    bool                  m_helper_can_place_windows;
 
     /* timeout */
     uint32                m_timeout_id_seq;
     TimeoutClosures       m_closures;
 };
-#endif /* __SCIM_ANTHY_IMENGINE_H__ */
 /*
 vi:ts=4:nowrap:ai:expandtab
 */

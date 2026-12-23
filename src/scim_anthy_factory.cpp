@@ -582,9 +582,9 @@ AnthyFactory::reload_config (const ConfigPointer &config)
             = config->read (String (SCIM_ANTHY_CONFIG_SHOW_ADD_WORD_LABEL),
                             SCIM_ANTHY_CONFIG_SHOW_ADD_WORD_LABEL_DEFAULT);
 
-        m_show_tray_icon
-            = config->read (String (SCIM_ANTHY_CONFIG_SHOW_TRAY_ICON),
-                            SCIM_ANTHY_CONFIG_SHOW_TRAY_ICON_DEFAULT);
+        // The GTK4 helper has no tray icon (GTK4 has none); the panel shows
+        // the same input mode and menu, so the option is ignored.
+        m_show_tray_icon = false;
 
         m_use_custom_lookup_window
             = config->read (String (SCIM_ANTHY_CONFIG_USE_CUSTOM_LOOKUP_WINDOW),

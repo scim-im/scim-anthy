@@ -107,6 +107,7 @@ AnthyInstance::AnthyInstance (AnthyFactory   *factory,
       m_prev_input_mode        (SCIM_ANTHY_MODE_HIRAGANA),
       m_conv_mode              (SCIM_ANTHY_CONVERSION_MULTI_SEGMENT),
       m_helper_started         (false),
+      m_helper_can_place_windows (false),
       m_timeout_id_seq         (0)
 {
     SCIM_DEBUG_IMENGINE(1) << "Create Anthy Instance : ";
@@ -2504,6 +2505,11 @@ AnthyInstance::process_helper_event (const String &helper_uuid,
     }
     case SCIM_ANTHY_TRANS_CMD_ATTACHMENT_SUCCESS:
     {
+        // Helpers before GTK4 send no flag and can always place windows.
+        uint32 can_place = 1;
+        reader.get_data (can_place);
+        m_helper_can_place_windows = can_place != 0;
+
         if (m_factory->m_show_tray_icon)
         {
             Transaction send;
@@ -2691,10 +2697,18 @@ AnthyInstance::get_pseudo_ascii_mode (void)
     return retval;
 }
 
+// The helper draws the custom lookup window only where it can place it at the
+// caret (X11). Until it says so, and where it cannot, the panel is used.
+bool
+AnthyInstance::use_custom_lookup_window (void) const
+{
+    return m_factory->m_use_custom_lookup_window && m_helper_can_place_windows;
+}
+
 void
 AnthyInstance::show_aux_string_advanced (void)
 {
-    if (m_factory->m_use_custom_lookup_window) {
+    if (use_custom_lookup_window ()) {
         Transaction send;
         send.put_command (SCIM_TRANS_CMD_SHOW_AUX_STRING);
         send_helper_event (String (SCIM_ANTHY_HELPER_UUID), send);
@@ -2706,7 +2720,7 @@ AnthyInstance::show_aux_string_advanced (void)
 void
 AnthyInstance::hide_aux_string_advanced (void)
 {
-    if (m_factory->m_use_custom_lookup_window) {
+    if (use_custom_lookup_window ()) {
         Transaction send;
         send.put_command (SCIM_TRANS_CMD_HIDE_AUX_STRING);
         send_helper_event (String (SCIM_ANTHY_HELPER_UUID), send);
@@ -2719,7 +2733,7 @@ void
 AnthyInstance::update_aux_string_advanced (const WideString &str,
                                            const AttributeList &attrs)
 {
-    if (m_factory->m_use_custom_lookup_window) {
+    if (use_custom_lookup_window ()) {
         Transaction send;
         send.put_command (SCIM_TRANS_CMD_UPDATE_AUX_STRING);
         send.put_data (str);
@@ -2733,7 +2747,7 @@ AnthyInstance::update_aux_string_advanced (const WideString &str,
 void
 AnthyInstance::show_lookup_table_advanced (void)
 {
-    if (m_factory->m_use_custom_lookup_window) {
+    if (use_custom_lookup_window ()) {
         Transaction send;
         send.put_command (SCIM_TRANS_CMD_SHOW_LOOKUP_TABLE);
         send_helper_event (String (SCIM_ANTHY_HELPER_UUID), send);
@@ -2745,7 +2759,7 @@ AnthyInstance::show_lookup_table_advanced (void)
 void
 AnthyInstance::hide_lookup_table_advanced (void)
 {
-    if (m_factory->m_use_custom_lookup_window) {
+    if (use_custom_lookup_window ()) {
         Transaction send;
         send.put_command (SCIM_TRANS_CMD_HIDE_LOOKUP_TABLE);
         send_helper_event (String (SCIM_ANTHY_HELPER_UUID), send);
@@ -2758,7 +2772,7 @@ AnthyInstance::hide_lookup_table_advanced (void)
 void
 AnthyInstance::update_lookup_table_advanced (const LookupTable &table)
 {
-    if (m_factory->m_use_custom_lookup_window) {
+    if (use_custom_lookup_window ()) {
         Transaction send;
         send.put_command (SCIM_TRANS_CMD_UPDATE_LOOKUP_TABLE);
         send.put_data (table);
@@ -2771,7 +2785,7 @@ AnthyInstance::update_lookup_table_advanced (const LookupTable &table)
 void
 AnthyInstance::show_note (void)
 {
-    if (m_factory->m_use_custom_lookup_window) {
+    if (use_custom_lookup_window ()) {
         Transaction send;
         send.put_command (SCIM_ANTHY_TRANS_CMD_SHOW_NOTE);
         send_helper_event (String (SCIM_ANTHY_HELPER_UUID), send);
@@ -2781,7 +2795,7 @@ AnthyInstance::show_note (void)
 void
 AnthyInstance::hide_note (void)
 {
-    if (m_factory->m_use_custom_lookup_window) {
+    if (use_custom_lookup_window ()) {
         Transaction send;
         send.put_command (SCIM_ANTHY_TRANS_CMD_HIDE_NOTE);
         send_helper_event (String (SCIM_ANTHY_HELPER_UUID), send);
@@ -2791,7 +2805,7 @@ AnthyInstance::hide_note (void)
 void
 AnthyInstance::update_note (const WideString &str)
 {
-    if (m_factory->m_use_custom_lookup_window) {
+    if (use_custom_lookup_window ()) {
         Transaction send;
         send.put_command (SCIM_ANTHY_TRANS_CMD_UPDATE_NOTE);
         send.put_data (str);

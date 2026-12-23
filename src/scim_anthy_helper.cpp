@@ -21,19 +21,21 @@
 #define Uses_SCIM_HELPER
 #define Uses_SCIM_CONFIG_BASE
 
-#include <gdk/gdkx.h> // to avoid name confliction (ad-hoc)
+#ifdef HAVE_CONFIG_H
+  #include <config.h>
+#endif
 
 #include <map>
 #include <scim.h>
 #include <gtk/gtk.h>
+#ifdef SCIM_ANTHY_HAVE_X11
+#include <gdk/x11/gdkx.h>
+#include <X11/Xlib.h>
+#endif
 #include "scim_anthy_intl.h"
 #include "scim_anthy_helper.h"
 #include "scim_anthy_const.h"
 #include "scim_anthy_prefs.h"
-
-#ifdef SCIM_ANTHY_BUILD_TRAY
-#include "scim_anthy_tray.h"
-#endif
 
 using namespace scim;
 
@@ -58,7 +60,7 @@ static void       slot_imengine_event         (const HelperAgent   *agent,
 static void       slot_attach_input_context   (const HelperAgent   *agent,
                                                int                  ic,
                                                const String        &ic_uuid);
-static gint       timeout_func                (gpointer             data);
+static gboolean   timeout_func                (gpointer             data);
 static void       timeout_ctx_destroy_func    (gpointer             data);
 
 static void       run                         (const String        &display,
@@ -66,9 +68,9 @@ static void       run                         (const String        &display,
 
 HelperAgent  helper_agent;
 AnthyHelper *helper = NULL;
-#ifdef SCIM_ANTHY_BUILD_TRAY
-AnthyTray   *tray   = NULL;
-#endif
+
+// GTK4 has no gtk_main ()/gtk_main_quit (); the helper drives its own loop.
+static GMainLoop *main_loop = NULL;
 
 HelperInfo helper_info (SCIM_ANTHY_HELPER_UUID,        // uuid
                         "",                            // name
@@ -138,6 +140,12 @@ extern "C" {
     }
 }
 
+static void
+quit_main_loop (void)
+{
+    if (main_loop)
+        g_main_loop_quit (main_loop);
+}
 
 static gboolean
 helper_agent_input_handler (GIOChannel *source,
@@ -149,7 +157,7 @@ helper_agent_input_handler (GIOChannel *source,
         if (agent && agent->has_pending_event ())
             agent->filter_event ();
     } else if (condition == G_IO_ERR || condition == G_IO_HUP) {
-        gtk_main_quit ();
+        quit_main_loop ();
     }
     return TRUE;
 }
@@ -157,19 +165,7 @@ helper_agent_input_handler (GIOChannel *source,
 static void
 slot_exit (const HelperAgent *agent, int ic, const String &uuid)
 {
-#ifdef SCIM_ANTHY_BUILD_TRAY
-    if (tray != NULL) {
-        delete tray;
-        tray = NULL;
-    }
-#endif
-
-    if (helper != NULL) {
-        delete helper;
-        helper = NULL;
-    }
-
-    gtk_main_quit ();
+    quit_main_loop ();
 }
 
 static void
@@ -178,6 +174,35 @@ slot_update_spot_location   (const HelperAgent *agent,
                              int x, int y)
 {
     helper->update_spot_location (x,y);
+}
+
+// The primary selection is only available asynchronously in GTK4, so the
+// reply to SCIM_ANTHY_TRANS_CMD_GET_SELECTION is sent from this callback.
+struct AnthySelectionRequest
+{
+    int    ic;
+    String uuid;
+};
+
+static void
+selection_read_cb (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    AnthySelectionRequest *req = static_cast<AnthySelectionRequest *> (user_data);
+    WideString selection;
+
+    gchar *text = gdk_clipboard_read_text_finish (GDK_CLIPBOARD (source),
+                                                  result, NULL);
+    if (text) {
+        selection = utf8_mbstowcs (text);
+        g_free (text);
+    }
+
+    Transaction send;
+    send.put_command (SCIM_ANTHY_TRANS_CMD_GET_SELECTION);
+    send.put_data (selection);
+    helper_agent.send_imengine_event (req->ic, req->uuid, send);
+
+    delete req;
 }
 
 static void
@@ -193,23 +218,22 @@ slot_imengine_event (const HelperAgent *agent, int ic,
     switch (cmd) {
     case SCIM_ANTHY_TRANS_CMD_GET_SELECTION:
     {
-        GtkClipboard *primary_selection;
-        WideString selection;
+        GdkDisplay *display = gdk_display_get_default ();
+        GdkClipboard *primary = display
+            ? gdk_display_get_primary_clipboard (display) : NULL;
 
-        primary_selection = gtk_clipboard_get (GDK_SELECTION_PRIMARY);
-        if (primary_selection) {
-            gchar *text = gtk_clipboard_wait_for_text (primary_selection);
-            if (text) {
-                selection = utf8_mbstowcs (text);
-                g_free (text);
-            }
+        if (primary) {
+            AnthySelectionRequest *req = new AnthySelectionRequest;
+            req->ic   = ic;
+            req->uuid = uuid;
+            gdk_clipboard_read_text_async (primary, NULL,
+                                           selection_read_cb, req);
+        } else {
+            Transaction send;
+            send.put_command (SCIM_ANTHY_TRANS_CMD_GET_SELECTION);
+            send.put_data (WideString ());
+            helper_agent.send_imengine_event (ic, uuid, send);
         }
-
-        Transaction send;
-        send.put_command (SCIM_ANTHY_TRANS_CMD_GET_SELECTION);
-        send.put_data (selection);
-        helper_agent.send_imengine_event (ic, uuid, send);
-
         break;
     }
     case SCIM_ANTHY_TRANS_CMD_TIMEOUT_ADD:
@@ -219,10 +243,10 @@ slot_imengine_event (const HelperAgent *agent, int ic,
             break;
         TimeoutContext *ctx = new TimeoutContext (ic, uuid, id);
         guint timeout_id = g_timeout_add_full (G_PRIORITY_DEFAULT,
-						 time_msec,
-                                                 timeout_func,
-                                                 (gpointer) ctx,
-                                                 timeout_ctx_destroy_func);
+                                               time_msec,
+                                               timeout_func,
+                                               (gpointer) ctx,
+                                               timeout_ctx_destroy_func);
         timeout_ids[ic][id] = timeout_id;
         break;
     }
@@ -291,47 +315,9 @@ slot_imengine_event (const HelperAgent *agent, int ic,
         helper->update_note (str);
         break;
     }
-#ifdef SCIM_ANTHY_BUILD_TRAY
-    case SCIM_ANTHY_TRANS_CMD_SET_INPUT_MODE:
-    {
-        uint32 mode;
-        reader.get_data (mode);
-        if (tray)
-            tray->set_input_mode ((InputMode)mode);
-
-        break;
-    }
-    case SCIM_ANTHY_TRANS_CMD_INIT_TRAY_MENU:
-    {
-        PropertyList props;
-        reader.get_data (props);
-        if (tray)
-            tray->create_general_menu (props);
-
-        break;
-    }
-    case SCIM_ANTHY_TRANS_CMD_UPDATE_TRAY_MENU:
-    {
-        Property prop;
-        reader.get_data (prop);
-        if (tray)
-            tray->update_general_menu (prop);
-
-        break;
-    }
-    case SCIM_TRANS_CMD_FOCUS_IN:
-    {
-        break;
-    }
-    case SCIM_TRANS_CMD_FOCUS_OUT:
-    {
-        if (tray != NULL)
-            tray->disable ();
-
-        break;
-    }
-#endif // SCIM_ANTHY_BUILD_TRAY
     default:
+        // The tray icon commands are ignored: GTK4 has no tray icon, and
+        // the SCIM panel already shows the input mode and the menu.
         break;
     }
 }
@@ -354,25 +340,21 @@ slot_attach_input_context   (const HelperAgent   *agent,
                              int                  ic,
                              const String        &ic_uuid)
 {
-#ifdef SCIM_ANTHY_BUILD_TRAY
-    if (tray != NULL)
-    {
-        tray->attach_input_context (agent, ic, ic_uuid);
-    }
-#endif
-
     InputContext input_context;
     input_context.agent = agent;
     input_context.ic = ic;
     input_context.ic_uuid = ic_uuid;
     helper->attach_input_context (input_context);
 
+    // Tell the engine whether the custom lookup window can be used. Where it
+    // cannot be placed at the caret the engine uses the panel instead.
     Transaction send;
     send.put_command (SCIM_ANTHY_TRANS_CMD_ATTACHMENT_SUCCESS);
+    send.put_data ((uint32) (helper->can_place_windows () ? 1 : 0));
     helper_agent.send_imengine_event (ic, ic_uuid, send);
 }
 
-static gint
+static gboolean
 timeout_func (gpointer data)
 {
     TimeoutContext *ctx = static_cast<TimeoutContext*> (data);
@@ -382,7 +364,7 @@ timeout_func (gpointer data)
     send.put_data (ctx->m_id);
     helper_agent.send_imengine_event (ctx->m_ic, ctx->m_uuid, send);
 
-    return FALSE;
+    return G_SOURCE_REMOVE;
 }
 
 static void
@@ -403,24 +385,16 @@ timeout_ctx_destroy_func (gpointer data)
 static void
 run (const String &display, const ConfigPointer &config)
 {
-    char **argv = new char * [4];
-    int    argc = 3;
+    if (!display.empty ())
+        setenv ("DISPLAY", display.c_str (), 1);
 
-    argv [0] = "anthy-imengine-helper";
-    argv [1] = "--display";
-    argv [2] = const_cast<char *> (display.c_str ());
-    argv [3] = 0;
- 
-    setenv ("DISPLAY", display.c_str (), 1);
+    if (!gtk_init_check ())
+        return;
 
-    gtk_init (&argc, &argv);
+    main_loop = g_main_loop_new (NULL, FALSE);
 
     helper = new AnthyHelper;
-#ifdef SCIM_ANTHY_BUILD_TRAY
-    tray = new AnthyTray;
-#endif
-
-    helper->init (config, argv[2]);
+    helper->init (config);
 
     helper_agent.signal_connect_exit (slot (slot_exit));
     helper_agent.signal_connect_update_spot_location (slot (slot_update_spot_location));
@@ -430,10 +404,10 @@ run (const String &display, const ConfigPointer &config)
     helper_agent.signal_connect_attach_input_context(slot (slot_attach_input_context));
 
     // open connection
-    int fd = helper_agent.open_connection (helper_info, display);
-    GIOChannel *ch = g_io_channel_unix_new (fd);
+    int fd = helper_agent.open_connection (helper_info);
+    GIOChannel *ch = fd >= 0 ? g_io_channel_unix_new (fd) : NULL;
 
-    if (fd >= 0 && ch) {
+    if (ch) {
         g_io_add_watch (ch, G_IO_IN,
                         helper_agent_input_handler,
                         (gpointer) &helper_agent);
@@ -443,13 +417,20 @@ run (const String &display, const ConfigPointer &config)
         g_io_add_watch (ch, G_IO_HUP,
                         helper_agent_input_handler,
                         (gpointer) &helper_agent);
-    }
 
-    gtk_main ();
+        g_main_loop_run (main_loop);
+
+        g_io_channel_unref (ch);
+    }
 
     // close connection
     helper_agent.close_connection ();
-    fd = -1;
+
+    delete helper;
+    helper = NULL;
+
+    g_main_loop_unref (main_loop);
+    main_loop = NULL;
 }
 
 #define ACTIVE_BG_COLOR     "/Panel/Gtk/Color/ActiveBackground"
@@ -463,22 +444,20 @@ AnthyHelper::AnthyHelper ()
     : m_initialized               (false),
       m_config                    (NULL),
       m_display                   (NULL),
-      m_current_screen            (NULL),
       spot_location_x             (0),
       spot_location_y             (0),
+      m_css_provider              (NULL),
       m_helper_window             (NULL),
       m_helper_vbox               (NULL),
+      m_helper_window_x           (0),
+      m_helper_window_y           (0),
       m_aux_string_visible        (false),
-      m_aux_event_box             (NULL),
       m_aux_string_label          (NULL),
       m_current_lookup_table_page_size (0),
       m_lookup_table_visible      (false),
       m_lookup_table_vbox         (NULL),
-      m_candidates                (NULL),
-      m_allocated_candidate_num   (0),
       m_note_visible              (false),
       m_note_window               (NULL),
-      m_note_event_box            (NULL),
       m_note_label                (NULL)
 {
 // input context
@@ -517,64 +496,17 @@ AnthyHelper::AnthyHelper ()
 
 AnthyHelper::~AnthyHelper ()
 {
-    free_all_font_descs ();
+    if (m_display && m_css_provider)
+        gtk_style_context_remove_provider_for_display (
+            m_display, GTK_STYLE_PROVIDER (m_css_provider));
+    if (m_css_provider)
+        g_object_unref (m_css_provider);
 
+    // The windows own their children.
     if (m_helper_window)
-    {
-        gtk_widget_hide (m_helper_window);
-        gtk_widget_destroy (m_helper_window);
-    }
-
-    if (m_helper_vbox)
-    {
-        gtk_widget_hide (m_helper_vbox);
-        gtk_widget_destroy (m_helper_vbox);
-    }
-
-    if (m_aux_event_box)
-    {
-        gtk_widget_hide (m_aux_event_box);
-        gtk_widget_destroy (m_aux_event_box);
-    }
-
-    if (m_aux_string_label)
-    {
-        gtk_widget_hide (m_aux_string_label);
-        gtk_widget_destroy (m_aux_string_label);
-    }
-
-    if (m_lookup_table_vbox)
-    {
-        gtk_widget_hide (m_lookup_table_vbox);
-        gtk_widget_destroy (m_lookup_table_vbox);
-    }
-
-    for (int i = 0; i < m_allocated_candidate_num; i++)
-    {
-        gtk_widget_hide (m_candidates[i].event_box);
-        gtk_widget_hide (m_candidates[i].label);
-        gtk_widget_destroy (m_candidates[i].event_box);
-        gtk_widget_destroy (m_candidates[i].label);
-        free (m_candidates[i].index);
-    }
-
+        gtk_window_destroy (GTK_WINDOW (m_helper_window));
     if (m_note_window)
-    {
-        gtk_widget_hide (m_note_window);
-        gtk_widget_destroy (m_note_window);
-    }
-
-    if (m_note_event_box)
-    {
-        gtk_widget_hide (m_note_event_box);
-        gtk_widget_destroy (m_note_event_box);
-    }
-
-    if (m_note_label)
-    {
-        gtk_widget_hide (m_note_label);
-        gtk_widget_destroy (m_note_label);
-    }
+        gtk_window_destroy (GTK_WINDOW (m_note_window));
 }
 
 void
@@ -591,182 +523,220 @@ AnthyHelper::get_input_context ()
     return m_input_context;
 }
 
-void
-AnthyHelper::free_all_font_descs(void)
+bool
+AnthyHelper::can_place_windows (void) const
 {
-    map< String, PangoFontDescription* >::iterator p = m_fonts.begin ();
-    while (p != m_fonts.end ())
-    {
-        if (p->second)
-            pango_font_description_free (p->second);
-    }
+#ifdef SCIM_ANTHY_HAVE_X11
+    return m_display && GDK_IS_X11_DISPLAY (m_display);
+#else
+    return false;
+#endif
+}
 
-    m_fonts.clear ();
+GtkWidget *
+AnthyHelper::create_popup_window (const char *css_class)
+{
+    GtkWidget *window = gtk_window_new ();
+
+    gtk_window_set_decorated (GTK_WINDOW (window), FALSE);
+    gtk_window_set_resizable (GTK_WINDOW (window), FALSE);
+    gtk_widget_add_css_class (window, css_class);
+
+#ifdef SCIM_ANTHY_HAVE_X11
+    // GTK4 dropped GTK_WINDOW_POPUP. Make the window override-redirect, so
+    // the window manager neither decorates it nor gives it the focus, and
+    // it can be placed at the caret. This must happen before it is mapped.
+    if (GDK_IS_X11_DISPLAY (gtk_widget_get_display (window))) {
+        gtk_widget_realize (window);
+        GdkSurface *s = gtk_native_get_surface (GTK_NATIVE (window));
+        if (s && GDK_IS_X11_SURFACE (s)) {
+            G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+            XSetWindowAttributes attrs;
+            attrs.override_redirect = True;
+            XChangeWindowAttributes (GDK_SURFACE_XDISPLAY (s),
+                                     gdk_x11_surface_get_xid (s),
+                                     CWOverrideRedirect, &attrs);
+            G_GNUC_END_IGNORE_DEPRECATIONS
+        }
+    }
+#endif
+
+    return window;
 }
 
 void
-AnthyHelper::init (const ConfigPointer &config, const char *dsp)
+AnthyHelper::move_window (GtkWidget *window, int x, int y)
+{
+#ifdef SCIM_ANTHY_HAVE_X11
+    // GTK4 removed gtk_window_move (); placing a window is an X11-only
+    // ability, so the Xlib call is the point here.
+    GdkSurface *s = gtk_native_get_surface (GTK_NATIVE (window));
+    if (s && GDK_IS_X11_SURFACE (s)) {
+        G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+        XMoveWindow (GDK_SURFACE_XDISPLAY (s),
+                     gdk_x11_surface_get_xid (s), x, y);
+        XFlush (GDK_SURFACE_XDISPLAY (s));
+        G_GNUC_END_IGNORE_DEPRECATIONS
+    }
+#else
+    (void) window; (void) x; (void) y;
+#endif
+}
+
+void
+AnthyHelper::get_screen_size (int &width, int &height)
+{
+    width = height = G_MAXINT;
+
+    if (!m_display)
+        return;
+
+    // The monitor under the caret, or the first one.
+    GListModel *monitors = gdk_display_get_monitors (m_display);
+    guint n = g_list_model_get_n_items (monitors);
+    for (guint i = 0; i < n; i++) {
+        GdkMonitor *monitor = GDK_MONITOR (g_list_model_get_item (monitors, i));
+        GdkRectangle geom;
+        gdk_monitor_get_geometry (monitor, &geom);
+        g_object_unref (monitor);
+
+        bool contains = spot_location_x >= geom.x &&
+                        spot_location_x <  geom.x + geom.width &&
+                        spot_location_y >= geom.y &&
+                        spot_location_y <  geom.y + geom.height;
+        if (i == 0 || contains) {
+            width  = geom.x + geom.width;
+            height = geom.y + geom.height;
+        }
+        if (contains)
+            break;
+    }
+}
+
+void
+AnthyHelper::get_widget_size (GtkWidget *widget, int &width, int &height)
+{
+    GtkRequisition req;
+    gtk_widget_get_preferred_size (widget, NULL, &req);
+    width  = req.width;
+    height = req.height;
+}
+
+void
+AnthyHelper::init (const ConfigPointer &config)
 {
     m_config = config;
-    reload_config ();
 
-    // get display and screen
-    m_display = gdk_display_open (dsp);
+    m_display = gdk_display_get_default ();
     if (m_display == NULL)
         return;
 
-    m_current_screen = gdk_display_get_default_screen (m_display);
+    m_css_provider = gtk_css_provider_new ();
+    gtk_style_context_add_provider_for_display (
+        m_display, GTK_STYLE_PROVIDER (m_css_provider),
+        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 
     // helper window
-    m_helper_window = gtk_window_new (GTK_WINDOW_POPUP);
-    if (m_helper_window == NULL)
-        return;
+    m_helper_window = create_popup_window ("anthy-helper");
     gtk_window_set_default_size (GTK_WINDOW (m_helper_window), 100, 20);
-/*
-    gtk_window_set_policy (GTK_WINDOW (m_helper_window),
-                           TRUE, TRUE, FALSE);
-*/
-    gtk_window_set_resizable (GTK_WINDOW (m_helper_window), FALSE);
 
-#if GTK_CHECK_VERSION(3, 0, 0)
     m_helper_vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-#else
-    m_helper_vbox = gtk_vbox_new (FALSE, 0);
-#endif
-    if (m_helper_vbox == NULL)
-        return;
-    gtk_container_add (GTK_CONTAINER (m_helper_window),
-                       m_helper_vbox);
-
-    // aux string
-    m_aux_string_visible = false;
-
-    m_aux_event_box = gtk_event_box_new ();
-    if (m_aux_event_box == NULL)
-        return;
-    gtk_box_pack_end (GTK_BOX(m_helper_vbox),
-                      m_aux_event_box,
-                      TRUE, TRUE, 0);
-    
-    m_aux_string_label = gtk_label_new ("");
-    if (m_aux_string_label == NULL)
-        return;
-    gtk_misc_set_alignment (GTK_MISC (m_aux_string_label),
-                            0.0, 0.5); // to left
-    gtk_container_add (GTK_CONTAINER (m_aux_event_box),
-                       m_aux_string_label);
+    gtk_window_set_child (GTK_WINDOW (m_helper_window), m_helper_vbox);
 
     // lookup table
     m_lookup_table_visible = false;
-#if GTK_CHECK_VERSION(3, 0, 0)
     m_lookup_table_vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-#else
-    m_lookup_table_vbox = gtk_vbox_new (TRUE, 0);
-#endif
-    if (m_lookup_table_vbox == NULL)
-        return;
-    gtk_box_pack_end (GTK_BOX(m_helper_vbox),
-                      m_lookup_table_vbox,
-                      TRUE, TRUE, 0);
+    gtk_box_set_homogeneous (GTK_BOX (m_lookup_table_vbox), TRUE);
+    gtk_widget_set_visible (m_lookup_table_vbox, FALSE);
+    gtk_box_append (GTK_BOX (m_helper_vbox), m_lookup_table_vbox);
+
+    // aux string, below the candidates
+    m_aux_string_visible = false;
+    m_aux_string_label = gtk_label_new ("");
+    gtk_label_set_xalign (GTK_LABEL (m_aux_string_label), 0.0);
+    gtk_widget_add_css_class (m_aux_string_label, "anthy-aux");
+    gtk_widget_set_visible (m_aux_string_label, FALSE);
+    gtk_box_append (GTK_BOX (m_helper_vbox), m_aux_string_label);
 
     // note window
     m_note_visible = false;
-
-    m_note_window = gtk_window_new (GTK_WINDOW_POPUP);
-    if (m_note_window == NULL)
-        return;
+    m_note_window = create_popup_window ("anthy-note");
     gtk_window_set_default_size (GTK_WINDOW (m_note_window), 100, 20);
-/*
-    gtk_window_set_policy (GTK_WINDOW (m_note_window),
-                           TRUE, TRUE, FALSE);
-*/
-    gtk_window_set_resizable (GTK_WINDOW (m_note_window), FALSE);
-
-    m_note_event_box = gtk_event_box_new ();
-    if (m_note_event_box == NULL)
-        return;
-    gtk_container_add (GTK_CONTAINER (m_note_window),
-                       m_note_event_box);
 
     m_note_label = gtk_label_new ("");
-    if (m_note_label == NULL)
-        return;
-    gtk_container_add (GTK_CONTAINER (m_note_event_box),
-                       m_note_label);
-
-    // change styles
-    update_lookup_table_style ();
-    update_aux_string_style ();
-    update_note_style ();
+    gtk_widget_add_css_class (m_note_label, "anthy-note-label");
+    gtk_window_set_child (GTK_WINDOW (m_note_window), m_note_label);
 
     m_initialized = true;
+
+    reload_config ();
+}
+
+static void
+parse_color (const String &str, GdkRGBA &color)
+{
+    // pango_color_parse () knows the X11 names, spaces included
+    // ("light sky blue"), which is what older configs contain.
+    PangoColor pc;
+    if (pango_color_parse (&pc, str.c_str ())) {
+        color.red   = pc.red   / 65535.0f;
+        color.green = pc.green / 65535.0f;
+        color.blue  = pc.blue  / 65535.0f;
+        color.alpha = 1.0f;
+        return;
+    }
+    if (!gdk_rgba_parse (&color, str.c_str ()))
+        color.red = color.green = color.blue = 0, color.alpha = 1.0f;
 }
 
 void
 AnthyHelper::reload_config ()
 {
-    String tmp_str;
-    GdkColor tmp_color;
-    PangoFontDescription *tmp_desc;
+    if (m_config.null ())
+        return;
 
-    // change colors
+    // colors
     m_colors.clear ();
-    map< String, String >::iterator p = m_default_colors.begin ();
-    while (p != m_default_colors.end ())
+    for (map< String, String >::iterator p = m_default_colors.begin ();
+         p != m_default_colors.end (); ++p)
     {
-        tmp_str = m_config->read (p->first, p->second);
-        if (gdk_color_parse (tmp_str.c_str(), &tmp_color) == FALSE)
-        {   // If it failed to parse user defiend color, go to the following
-            // fallback codes to the default color
-            if (gdk_color_parse (p->second.c_str(), &tmp_color) == FALSE)
-            {
-                // Even if failed to parse the default color, use black
-                tmp_color.red = tmp_color.green = tmp_color.blue = 0;
-            }
-        }
-        m_colors.insert (make_pair (p->first, tmp_color));
-                
-        p++;
+        String str = m_config->read (p->first, p->second);
+        PangoColor pc;
+        GdkRGBA color;
+        // Fall back to the default if the user's color does not parse.
+        if (!pango_color_parse (&pc, str.c_str ()) &&
+            !gdk_rgba_parse (&color, str.c_str ()))
+            str = p->second;
+        parse_color (str, color);
+        m_colors.insert (make_pair (p->first, color));
     }
 
-    // change font
-    free_all_font_descs ();
-    p = m_default_fonts.begin ();
-    while (p != m_default_fonts.end ())
+    // fonts
+    m_fonts.clear ();
+    for (map< String, String >::iterator p = m_default_fonts.begin ();
+         p != m_default_fonts.end (); ++p)
     {
-        tmp_str = m_config->read (p->first, p->second);
-        tmp_desc = pango_font_description_from_string (tmp_str.c_str ());
-        // ToDo: check the validity of the tmp_desc
-        
-        m_fonts.insert (make_pair (p->first, tmp_desc));
-
-        p++;
+        m_fonts.insert (make_pair (p->first,
+                                   m_config->read (p->first, p->second)));
     }
+
+    update_style ();
 }
 
-PangoFontDescription *
-AnthyHelper::get_font_desc_from_key (const String &key)
+String
+AnthyHelper::get_font_from_key (const String &key)
 {
-    map< String, PangoFontDescription* >::iterator p = m_fonts.find (key);
-    if (p == m_fonts.end ())
-    {
-        // use a system default font
-        PangoFontDescription *tmp_desc = pango_font_description_new ();
-        m_fonts.insert (make_pair (key, tmp_desc));
-        return tmp_desc;
-    }
-
-    return p->second;
+    map< String, String >::iterator p = m_fonts.find (key);
+    return p == m_fonts.end () ? String () : p->second;
 }
 
-GdkColor
+GdkRGBA
 AnthyHelper::get_color_from_key (const String &key)
 {
-    map< String, GdkColor >::iterator p = m_colors.find (key);
+    map< String, GdkRGBA >::iterator p = m_colors.find (key);
     if (p == m_colors.end ())
     {
-        GdkColor ret;
-        ret.pixel = ret.red = ret.green = ret.blue = 0;
+        GdkRGBA ret = { 0, 0, 0, 1 };
         return ret;
     }
 
@@ -787,10 +757,8 @@ AnthyHelper::show_aux_string (void)
         move_helper_window_to_spot_location ();
 
     // show the helper window and the aux string
-    gtk_widget_show (m_aux_string_label);
-    gtk_widget_show (m_aux_event_box);
-    gtk_widget_show (m_helper_vbox);
-    gtk_widget_show (m_helper_window);
+    gtk_widget_set_visible (m_aux_string_label, TRUE);
+    gtk_widget_set_visible (m_helper_window, TRUE);
 
     rearrange_helper_window ();
 }
@@ -808,15 +776,8 @@ AnthyHelper::show_lookup_table (void)
     if (!m_aux_string_visible)
         move_helper_window_to_spot_location ();
 
-    // show the helper window and the aux string
-    for (int i = 0; i < m_current_lookup_table_page_size; i++)
-    {
-        gtk_widget_show (m_candidates[i].label);
-        gtk_widget_show (m_candidates[i].event_box);
-    }
-    gtk_widget_show (m_lookup_table_vbox);         
-    gtk_widget_show (m_helper_vbox);
-    gtk_widget_show (m_helper_window);
+    gtk_widget_set_visible (m_lookup_table_vbox, TRUE);
+    gtk_widget_set_visible (m_helper_window, TRUE);
 
     rearrange_helper_window ();
 }
@@ -830,23 +791,16 @@ AnthyHelper::hide_aux_string (void)
 
     m_aux_string_visible = false;
 
-    // hide the aux string
-    gtk_widget_hide (m_aux_string_label);
-    gtk_widget_hide (m_aux_event_box);
+    gtk_widget_set_visible (m_aux_string_label, FALSE);
 
     if (m_lookup_table_visible)
     {
-        // temporarily move the helper window to the current spot location
-        // if the lookup table is visible
         move_helper_window_to_spot_location ();
-
         rearrange_helper_window ();
     }
     else
     {
-        // hide the helper window
-        gtk_widget_hide (m_helper_vbox);
-        gtk_widget_hide (m_helper_window);
+        gtk_widget_set_visible (m_helper_window, FALSE);
     }
 }
 
@@ -859,28 +813,16 @@ AnthyHelper::hide_lookup_table (void)
 
     m_lookup_table_visible = false;
 
-    // hide the aux string
-    // show the helper window and the aux string
-    gtk_widget_hide (m_lookup_table_vbox);         
-    for (int i = 0; i < m_current_lookup_table_page_size; i++)
-    {
-        gtk_widget_hide (m_candidates[i].label);
-        gtk_widget_hide (m_candidates[i].event_box);
-    }
+    gtk_widget_set_visible (m_lookup_table_vbox, FALSE);
 
     if (m_aux_string_visible)
     {
-        // temporarily move the helper window to the current spot location
-        // if the lookup table is visible
         move_helper_window_to_spot_location ();
-
         rearrange_helper_window ();
     }
     else
     {
-        // hide the helper window
-        gtk_widget_hide (m_helper_vbox);
-        gtk_widget_hide (m_helper_window);
+        gtk_widget_set_visible (m_helper_window, FALSE);
     }
 }
 
@@ -891,7 +833,6 @@ AnthyHelper::update_aux_string (const WideString &str,
     if (!m_initialized)
         return;
 
-    // set the aux string label
     gtk_label_set_text (GTK_LABEL (m_aux_string_label),
                         utf8_wcstombs(str).c_str());
 
@@ -906,74 +847,31 @@ AnthyHelper::update_lookup_table (const LookupTable &table)
     if (!m_initialized)
         return;
 
-    if (m_current_lookup_table_page_size != table.get_current_page_size ())
+    m_current_lookup_table_page_size = table.get_current_page_size ();
+    allocate_candidates_label (m_current_lookup_table_page_size);
+
+    for (int i = 0; i < (int) m_candidates.size (); i++)
     {
-        int prev_size = m_current_lookup_table_page_size;
-        m_current_lookup_table_page_size = table.get_current_page_size ();
+        GtkWidget *label = m_candidates[i];
 
-        if (m_current_lookup_table_page_size > prev_size)
-        {
-            allocate_candidates_label (m_current_lookup_table_page_size);
-
-            for (int i = prev_size; i < m_current_lookup_table_page_size; i++)
-            {
-                gtk_widget_show (m_candidates[i].label);
-                gtk_widget_show (m_candidates[i].event_box);
-            }
+        if (i >= m_current_lookup_table_page_size) {
+            gtk_widget_set_visible (label, FALSE);
+            continue;
         }
-        else if (m_current_lookup_table_page_size < prev_size)
-        {
-            for (int i = m_current_lookup_table_page_size; i < prev_size; i++) {
-                gtk_widget_hide (m_candidates[i].label);
-                gtk_widget_hide (m_candidates[i].event_box);
-            }
-        }
-    }
 
-    for (int i = 0; i < m_current_lookup_table_page_size; i++)
-    {
-        GdkColor tmp_color;
-        String tmp_str;
-
-        // set the candidate
-        tmp_str = utf8_wcstombs (table.get_candidate_label (i));
+        String tmp_str = utf8_wcstombs (table.get_candidate_label (i));
         tmp_str += ". ";
         tmp_str += utf8_wcstombs (table.get_candidate (
                                       i + table.get_current_page_start ()));
+        gtk_label_set_text (GTK_LABEL (label), tmp_str.c_str ());
 
-        gtk_label_set_label (GTK_LABEL (m_candidates[i].label),
-                             tmp_str.c_str ());
-
-        // set the background color
         if (table.is_cursor_visible () &&
             i == table.get_cursor_pos_in_current_page ())
-        {
-            // selected candidate
-            tmp_color
-                = get_color_from_key (String (ACTIVE_BG_COLOR));
-            gtk_widget_modify_bg (m_candidates[i].event_box,
-                                  GTK_STATE_NORMAL,
-                                  &tmp_color);
-            tmp_color
-                = get_color_from_key (String (ACTIVE_TEXT_COLOR));
-            gtk_widget_modify_fg (m_candidates[i].label,
-                                  GTK_STATE_NORMAL,
-                                  &tmp_color);
-        }
+            gtk_widget_add_css_class (label, "selected");
         else
-        {
-            // not selected candidate
-            tmp_color
-                = get_color_from_key (String (NORMAL_BG_COLOR));
-            gtk_widget_modify_bg (m_candidates[i].event_box,
-                                  GTK_STATE_NORMAL,
-                                  &tmp_color);
-            tmp_color
-                = get_color_from_key (String (NORMAL_TEXT_COLOR));
-            gtk_widget_modify_fg (m_candidates[i].label,
-                                  GTK_STATE_NORMAL,
-                                  &tmp_color);
-        }
+            gtk_widget_remove_css_class (label, "selected");
+
+        gtk_widget_set_visible (label, TRUE);
     }
 
     if (m_lookup_table_visible)
@@ -986,15 +884,14 @@ AnthyHelper::update_spot_location (int x, int y)
     spot_location_x = x;
     spot_location_y = y;
 
+    if (!m_initialized)
+        return;
+
     if (m_lookup_table_visible || 
         m_aux_string_visible)
         move_helper_window_to_spot_location ();
     else if (m_note_visible)
-    {
-        gtk_window_move (GTK_WINDOW (m_note_window),
-                         spot_location_x,
-                         spot_location_y);
-    }
+        move_window (m_note_window, spot_location_x, spot_location_y);
 
     rearrange_helper_window ();
 }
@@ -1008,25 +905,20 @@ AnthyHelper::show_note ()
 
     m_note_visible = true;
 
+    gtk_widget_set_visible (m_note_window, TRUE);
+
     if (m_lookup_table_visible || m_aux_string_visible)
     {
-        // get the real size of the helper window
-        GtkRequisition req;
-        gtk_widget_size_request (m_helper_vbox, &req);
-        gint helper_window_width = req.width;
-
-        gtk_window_move (GTK_WINDOW (m_note_window),
-                         m_helper_window_x + helper_window_width,
-                         spot_location_y);
+        int width, height;
+        get_widget_size (m_helper_vbox, width, height);
+        move_window (m_note_window,
+                     m_helper_window_x + width, spot_location_y);
     }
     else
     {
-        gtk_window_move (GTK_WINDOW (m_note_window),
-                         spot_location_x,
-                         spot_location_y);
+        move_window (m_note_window, spot_location_x, spot_location_y);
     }
 
-    gtk_widget_show_all (m_note_window);
     rearrange_note_window ();
 }
 
@@ -1039,11 +931,7 @@ AnthyHelper::hide_note ()
 
     m_note_visible = false;
 
-#if GTK_CHECK_VERSION(2, 24, 0)
-    gtk_widget_hide (m_note_window);
-#else
-    gtk_widget_hide_all (m_note_window);
-#endif
+    gtk_widget_set_visible (m_note_window, FALSE);
 }
 
 void
@@ -1052,7 +940,6 @@ AnthyHelper::update_note (const WideString &str)
     if (!m_initialized)
         return;
 
-    // set the note label
     gtk_label_set_text (GTK_LABEL (m_note_label),
                         utf8_wcstombs(str).c_str());
 
@@ -1062,113 +949,80 @@ AnthyHelper::update_note (const WideString &str)
 void
 AnthyHelper::updated_screen (int screen_num)
 {
-    gint n_screens;
-
-    n_screens = gdk_display_get_n_screens (m_display);
-    if (screen_num < 0 || screen_num >= n_screens)
-        m_current_screen = gdk_display_get_default_screen (m_display);
-    else
-        m_current_screen = gdk_display_get_screen (m_display, screen_num);
+    // GTK4 has no GdkScreen; the monitor under the caret is used instead.
+    if (!m_initialized)
+        return;
 
     move_helper_window_to_spot_location ();
     rearrange_helper_window ();
 }
 
-static gboolean
-select_candidate (GtkWidget *widget, 
-                  GdkEventButton *event,
-                  gpointer data)
+static void
+select_candidate (GtkGestureClick *gesture,
+                  int              n_press,
+                  double           x,
+                  double           y,
+                  gpointer         data)
 {
     InputContext input_context = helper->get_input_context ();
-    int *index = (int *) data;
+    int index = GPOINTER_TO_INT (data);
 
     Transaction send;
     send.put_command (SCIM_ANTHY_TRANS_CMD_SELECT_CANDIDATE);
-    send.put_data ((uint32) *(index));
+    send.put_data ((uint32) index);
     helper_agent.send_imengine_event (input_context.ic,
                                       input_context.ic_uuid,
                                       send);
-
-    return FALSE;
 }
 
 void
-AnthyHelper::allocate_candidates_label(int size)
+AnthyHelper::allocate_candidates_label (int size)
 {
-    PangoFontDescription *tmp_desc;
-
-    // initialize not allocated candidate label
-    if (size > m_allocated_candidate_num)
+    for (int i = m_candidates.size (); i < size; i++)
     {
-        m_candidates = (CandidateLabel *)realloc (m_candidates,
-                                                  sizeof(CandidateLabel) * size);
-        for (int i = m_allocated_candidate_num; i < size; i++)
-        {
-            m_candidates[i].label = gtk_label_new ("");
-            gtk_misc_set_alignment (GTK_MISC (m_candidates[i].label),
-                                    0.0, 0.5); // to left
-            tmp_desc = get_font_desc_from_key (String (LOOKUP_FONT));
-            gtk_widget_modify_font (m_candidates[i].label, tmp_desc);
+        GtkWidget *label = gtk_label_new ("");
+        gtk_label_set_xalign (GTK_LABEL (label), 0.0);
+        gtk_widget_add_css_class (label, "anthy-candidate");
+        gtk_widget_set_visible (label, FALSE);
+        gtk_box_append (GTK_BOX (m_lookup_table_vbox), label);
 
-            m_candidates[i].event_box = gtk_event_box_new ();
-            gtk_container_add (GTK_CONTAINER (m_candidates[i].event_box),
-                               m_candidates[i].label);
-            gtk_box_pack_start (GTK_BOX (m_lookup_table_vbox),
-                                m_candidates[i].event_box,
-                                TRUE, TRUE, 0);
+        GtkGesture *click = gtk_gesture_click_new ();
+        g_signal_connect (click, "pressed",
+                          G_CALLBACK (select_candidate),
+                          GINT_TO_POINTER (i));
+        gtk_widget_add_controller (label, GTK_EVENT_CONTROLLER (click));
 
-            m_candidates[i].index = (int *)malloc (sizeof(int));
-            *(m_candidates[i].index) = i;
-
-            g_signal_connect (G_OBJECT (m_candidates[i].event_box),
-                              "button-press-event",
-                              G_CALLBACK (select_candidate),
-                              (gpointer) (m_candidates[i].index));
-        }
-
-        m_allocated_candidate_num = size;
+        m_candidates.push_back (label);
     }
 }
 
 void
 AnthyHelper::move_helper_window_to_spot_location ()
 {
-    gtk_window_move (GTK_WINDOW (m_helper_window),
-                     spot_location_x, spot_location_y);
+    move_window (m_helper_window, spot_location_x, spot_location_y);
     m_helper_window_x = spot_location_x;
     m_helper_window_y = spot_location_y;
 
     if (m_note_visible)
     {
-        // get the real size of the helper window
-        GtkRequisition req;
-        gtk_widget_size_request (m_helper_vbox, &req);
-        gint helper_window_width = req.width;
-
-        gtk_window_move (GTK_WINDOW (m_note_window),
-                         m_helper_window_x + helper_window_width,
-                         spot_location_y);
+        int width, height;
+        get_widget_size (m_helper_vbox, width, height);
+        move_window (m_note_window,
+                     m_helper_window_x + width, spot_location_y);
     }
 }
 
 void
 AnthyHelper::rearrange_helper_window ()
 {
-    // get screen size
-    gint screen_width, screen_height;
-    if (m_current_screen != NULL)
-    {
-        screen_width = gdk_screen_get_width (m_current_screen);
-        screen_height = gdk_screen_get_height (m_current_screen);
-    }
-    else
-        screen_width = screen_height = G_MAXINT;
+    if (!m_initialized)
+        return;
 
-    // get the real size of the helper window
-    GtkRequisition req;
-    gtk_widget_size_request (m_helper_vbox, &req);
-    gint helper_window_width = req.width;
-    gint helper_window_height = req.height;
+    int screen_width, screen_height;
+    get_screen_size (screen_width, screen_height);
+
+    int helper_window_width, helper_window_height;
+    get_widget_size (m_helper_vbox, helper_window_width, helper_window_height);
     bool need_to_move = false;
 
     // confines the helper window to screen size
@@ -1186,8 +1040,7 @@ AnthyHelper::rearrange_helper_window ()
 
     if (need_to_move)
     {
-        gtk_window_move (GTK_WINDOW (m_helper_window),
-                         m_helper_window_x, m_helper_window_y);
+        move_window (m_helper_window, m_helper_window_x, m_helper_window_y);
 
         if (m_note_visible)
             rearrange_note_window ();
@@ -1197,28 +1050,18 @@ AnthyHelper::rearrange_helper_window ()
 void
 AnthyHelper::rearrange_note_window (void)
 {
-    // get screen size
-    gint screen_width, screen_height;
-    if (m_current_screen != NULL)
-    {
-        screen_width = gdk_screen_get_width (m_current_screen);
-        screen_height = gdk_screen_get_height (m_current_screen);
-    }
-    else
-        screen_width = screen_height = G_MAXINT;
+    int screen_width, screen_height;
+    get_screen_size (screen_width, screen_height);
 
-    // get the real size of the note window and the helper window
-    GtkRequisition req;
-    gtk_widget_size_request (m_note_event_box, &req);
-    gint note_window_width = req.width;
-    gint note_window_height = req.height;
-    gint note_window_x, note_window_y;
+    int note_window_width, note_window_height;
+    get_widget_size (m_note_label, note_window_width, note_window_height);
+    int note_window_x, note_window_y;
     bool need_to_move = false;
 
     if (m_aux_string_visible || m_lookup_table_visible)
     {
-        gtk_widget_size_request (m_helper_vbox, &req);
-        gint helper_window_width = req.width;
+        int helper_window_width, helper_window_height;
+        get_widget_size (m_helper_vbox, helper_window_width, helper_window_height);
 
         note_window_x = m_helper_window_x + helper_window_width;
         note_window_y = spot_location_y;
@@ -1248,114 +1091,95 @@ AnthyHelper::rearrange_note_window (void)
     }
 
     if (need_to_move)
-        gtk_window_move (GTK_WINDOW (m_note_window),
-                         note_window_x, note_window_y);
+        move_window (m_note_window, note_window_x, note_window_y);
+}
+
+// GTK4 removed gtk_widget_modify_bg/fg/font (); the configured colors and
+// fonts are applied through one style sheet instead.
+static String
+css_color (const GdkRGBA &color)
+{
+    gchar *str = gdk_rgba_to_string (&color);
+    String ret (str);
+    g_free (str);
+    return ret;
+}
+
+static String
+css_font (const String &font)
+{
+    if (font.empty ())
+        return String ();
+
+    PangoFontDescription *desc = pango_font_description_from_string (font.c_str ());
+    String css;
+    char buf[64];
+
+    const char *family = pango_font_description_get_family (desc);
+    if (family && *family) {
+        css += "font-family: \"";
+        css += family;
+        css += "\"; ";
+    }
+
+    gint size = pango_font_description_get_size (desc);
+    if (size > 0) {
+        g_snprintf (buf, sizeof (buf), "font-size: %g%s; ",
+                    (double) size / PANGO_SCALE,
+                    pango_font_description_get_size_is_absolute (desc) ? "px" : "pt");
+        css += buf;
+    }
+
+    g_snprintf (buf, sizeof (buf), "font-weight: %d; ",
+                (int) pango_font_description_get_weight (desc));
+    css += buf;
+
+    switch (pango_font_description_get_style (desc)) {
+    case PANGO_STYLE_ITALIC:  css += "font-style: italic; ";  break;
+    case PANGO_STYLE_OBLIQUE: css += "font-style: oblique; "; break;
+    default:                  css += "font-style: normal; ";  break;
+    }
+
+    pango_font_description_free (desc);
+    return css;
 }
 
 void
-AnthyHelper::update_lookup_table_style ()
+AnthyHelper::update_style ()
 {
-    GdkColor tmp_color;
-    PangoFontDescription *tmp_desc;
+    if (!m_css_provider)
+        return;
 
-    if (m_helper_window != NULL)
-    {
-        tmp_color
-            = get_color_from_key (String (SCIM_ANTHY_CONFIG_LOOKUP_BORDER_COLOR));
-        gtk_widget_modify_bg (m_helper_window,
-                              GTK_STATE_NORMAL,
-                              &tmp_color);
-    }
+    String lookup_font = css_font (get_font_from_key (String (LOOKUP_FONT)));
+    String note_font   = css_font (get_font_from_key (String (SCIM_ANTHY_CONFIG_NOTE_FONT)));
 
-    if (m_helper_vbox != NULL)
-    {
-        gtk_container_set_border_width (GTK_CONTAINER (m_helper_vbox), 1);
-    }
+    String css;
+    css += "window.anthy-helper { padding: 1px; background-color: "
+        + css_color (get_color_from_key (String (SCIM_ANTHY_CONFIG_LOOKUP_BORDER_COLOR)))
+        + "; }\n";
+    css += "label.anthy-candidate { padding: 1px 4px; background-color: "
+        + css_color (get_color_from_key (String (NORMAL_BG_COLOR)))
+        + "; color: "
+        + css_color (get_color_from_key (String (NORMAL_TEXT_COLOR)))
+        + "; " + lookup_font + "}\n";
+    css += "label.anthy-candidate.selected { background-color: "
+        + css_color (get_color_from_key (String (ACTIVE_BG_COLOR)))
+        + "; color: "
+        + css_color (get_color_from_key (String (ACTIVE_TEXT_COLOR)))
+        + "; }\n";
+    css += "label.anthy-aux { background-color: "
+        + css_color (get_color_from_key (String (SCIM_ANTHY_CONFIG_AUX_BG_COLOR)))
+        + "; color: "
+        + css_color (get_color_from_key (String (SCIM_ANTHY_CONFIG_AUX_TEXT_COLOR)))
+        + "; " + lookup_font + "}\n";
+    css += "window.anthy-note { padding: 1px; background-color: "
+        + css_color (get_color_from_key (String (SCIM_ANTHY_CONFIG_NOTE_BORDER_COLOR)))
+        + "; }\n";
+    css += "label.anthy-note-label { background-color: "
+        + css_color (get_color_from_key (String (SCIM_ANTHY_CONFIG_NOTE_BG_COLOR)))
+        + "; color: "
+        + css_color (get_color_from_key (String (SCIM_ANTHY_CONFIG_NOTE_TEXT_COLOR)))
+        + "; " + note_font + "}\n";
 
-    for (int i = 0; i < m_allocated_candidate_num; i++)
-    {
-        if (m_candidates[i].label != NULL)
-        {
-            tmp_desc = get_font_desc_from_key (String (LOOKUP_FONT));
-            gtk_widget_modify_font (m_candidates[i].label, tmp_desc);
-        }
-
-        if (m_candidates[i].event_box != NULL)
-        {
-            tmp_color
-                = get_color_from_key (String (NORMAL_BG_COLOR));
-            gtk_widget_modify_bg (m_candidates[i].event_box,
-                                  GTK_STATE_NORMAL,
-                                  &tmp_color);
-            tmp_color
-                = get_color_from_key (String (NORMAL_TEXT_COLOR));
-            gtk_widget_modify_fg (m_candidates[i].label,
-                                  GTK_STATE_NORMAL,
-                                  &tmp_color);
-        }
-
-        if (m_candidates[i].label != NULL)
-        {
-            gtk_misc_set_padding (GTK_MISC (m_candidates[i].label), 4, 1);
-        }
-    }
-}
-
-void
-AnthyHelper::update_aux_string_style ()
-{
-    GdkColor tmp_color;
-    if (m_aux_string_label != NULL)
-    {
-        tmp_color
-            = get_color_from_key (String (SCIM_ANTHY_CONFIG_AUX_BG_COLOR));
-        gtk_widget_modify_bg (m_aux_event_box,
-                              GTK_STATE_NORMAL,
-                              &tmp_color);
-        tmp_color
-            = get_color_from_key (String (SCIM_ANTHY_CONFIG_AUX_TEXT_COLOR));
-        gtk_widget_modify_fg (m_aux_string_label,
-                              GTK_STATE_NORMAL,
-                              &tmp_color);
-    }
-
-    PangoFontDescription *tmp_desc;
-    tmp_desc = get_font_desc_from_key (String (LOOKUP_FONT));
-    if (m_aux_string_label != NULL)
-        gtk_widget_modify_font (m_aux_string_label, tmp_desc);
-}
-
-void
-AnthyHelper::update_note_style ()
-{
-    GdkColor tmp_color;
-    if (m_note_window != NULL)
-    {
-        tmp_color
-            = get_color_from_key (String (SCIM_ANTHY_CONFIG_NOTE_BORDER_COLOR));
-        gtk_widget_modify_bg (m_note_window,
-                              GTK_STATE_NORMAL,
-                              &tmp_color);
-    }
-
-    if (m_note_event_box != NULL)
-    {
-        tmp_color
-            = get_color_from_key (String (SCIM_ANTHY_CONFIG_NOTE_BG_COLOR));
-        gtk_widget_modify_bg (m_note_event_box,
-                              GTK_STATE_NORMAL,
-                              &tmp_color);
-        tmp_color
-            = get_color_from_key (String (SCIM_ANTHY_CONFIG_NOTE_TEXT_COLOR));
-        gtk_widget_modify_fg (m_note_label,
-                              GTK_STATE_NORMAL,
-                              &tmp_color);
-
-        gtk_container_set_border_width (GTK_CONTAINER (m_note_event_box), 1);
-    }
-
-    PangoFontDescription *tmp_desc;
-    tmp_desc = get_font_desc_from_key (String (SCIM_ANTHY_CONFIG_NOTE_FONT));
-    if (m_note_label != NULL)
-        gtk_widget_modify_font (m_note_label, tmp_desc);
+    gtk_css_provider_load_from_string (m_css_provider, css.c_str ());
 }
