@@ -19,8 +19,7 @@ AM_CPPFLAGS = \
 	-DSCIM_ANTHY_LOCALEDIR=\"$(datadir)/locale\" \
 	-DSCIM_ICONDIR=\"@SCIM_ICONDIR@\" \
 	-DSCIM_ANTHY_DATADIR=\"@SCIM_ANTHY_DATADIR@\" \
-	-DSCIM_ANTHY_STYLEDIR=\"@SCIM_ANTHY_DATADIR@/style\"
-INCLUDE	= \
+	-DSCIM_ANTHY_STYLEDIR=\"@SCIM_ANTHY_DATADIR@/style\" \
 	-I$(top_builddir) \
 	-I$(top_srcdir) \
 	-I$(top_srcdir)/src 
@@ -49,7 +48,6 @@ noinst_HEADERS = \
 	scim_anthy_color_button.h \
 	scim_anthy_helper.h \
 	scim_anthy_diction.h \
-	scim_anthy_tray.h \
 	scim_anthy_const.h
 
 #
@@ -79,11 +77,9 @@ anthy_la_CXXFLAGS = @SCIM_CFLAGS@ @SCIM_DEBUG_FLAGS@ @ANTHY_CFLAGS@
 
 anthy_la_LDFLAGS = \
 	-avoid-version \
-	-rpath $(moduledir) \
 	-module \
-	@LIBTOOL_EXPORT_OPTIONS@ \
-	@SCIM_LIBS@ \
-	@ANTHY_LIBS@
+	@LIBTOOL_EXPORT_OPTIONS@
+anthy_la_LIBADD = @SCIM_LIBS@ @ANTHY_LIBS@ @LTLIBINTL@
 
 
 #
@@ -101,6 +97,7 @@ anthy_imengine_setup_la_SOURCES = \
 	scim_anthy_setup_romaji.cpp \
 	scim_anthy_setup_kana.cpp \
 	scim_anthy_style_file.cpp \
+	scim_anthy_key2kana_table.cpp \
 	scim_anthy_default_tables.cpp \
 	scim_anthy_prefs.cpp \
 	scim_anthy_utils.cpp \
@@ -114,12 +111,11 @@ anthy_imengine_setup_la_CXXFLAGS= @SCIM_GTKUTILS_CFLAGS@ \
 				  @SCIM_CFLAGS@ \
 				  @SCIM_DEBUG_FLAGS@
 anthy_imengine_setup_la_LDFLAGS = -avoid-version \
-                                  -rpath $(setupmoduledir) \
                                   -module \
-                                  @LIBTOOL_EXPORT_OPTIONS@ \
-                                  @SCIM_GTKUTILS_LIBS@ \
-                                  @INTLLIBS@ \
-                                  @SCIM_LIBS@
+                                  @LIBTOOL_EXPORT_OPTIONS@
+anthy_imengine_setup_la_LIBADD  = @SCIM_GTKUTILS_LIBS@ \
+                                  @SCIM_LIBS@ \
+                                  @LTLIBINTL@
 
 
 #
@@ -131,23 +127,31 @@ endif
 helpermoduledir          = @SCIM_MODULEDIR@/Helper
 helpermodule_LTLIBRARIES = $(HELPER_MODULE)
 
-if SCIM_BUILD_TRAY
-anthy_imengine_helper_la_SOURCES  = scim_anthy_helper.cpp \
-				    scim_anthy_tray.cpp
-else
 anthy_imengine_helper_la_SOURCES  = scim_anthy_helper.cpp
-endif
 
 anthy_imengine_helper_la_CFLAGS   = @SCIM_GTKUTILS_CFLAGS@ \
+				    @X11_CFLAGS@ \
 				    @SCIM_CFLAGS@ \
 				    @SCIM_DEBUG_FLAGS@
 anthy_imengine_helper_la_CXXFLAGS = @SCIM_GTKUTILS_CFLAGS@ \
+				    @X11_CFLAGS@ \
 				    @SCIM_CFLAGS@ \
 				    @SCIM_DEBUG_FLAGS@
 anthy_imengine_helper_la_LDFLAGS  = -avoid-version \
-                                    -rpath $(setupmoduledir) \
                                     -module \
-				    @LIBTOOL_EXPORT_OPTIONS@ \
-				    @INTLLIBS@ \
+				    @LIBTOOL_EXPORT_OPTIONS@
+anthy_imengine_helper_la_LIBADD   = @SCIM_GTKUTILS_LIBS@ \
+				    @X11_LIBS@ \
 				    @SCIM_LIBS@ \
-				    @SCIM_GTKUTILS_LIBS@
+				    @LTLIBINTL@
+
+# SCIM loads modules with dlopen(3); the libtool archives are not needed.
+install-data-hook:
+	rm -f $(DESTDIR)$(moduledir)/anthy.la
+	rm -f $(DESTDIR)$(setupmoduledir)/anthy-imengine-setup.la
+	rm -f $(DESTDIR)$(helpermoduledir)/anthy-imengine-helper.la
+
+uninstall-hook:
+	rm -f $(DESTDIR)$(moduledir)/anthy.so
+	rm -f $(DESTDIR)$(setupmoduledir)/anthy-imengine-setup.so
+	rm -f $(DESTDIR)$(helpermoduledir)/anthy-imengine-helper.so
