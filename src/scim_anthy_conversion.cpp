@@ -87,7 +87,7 @@ ConversionSegment::set_reading_length (unsigned int len)
 Conversion::Conversion (AnthyInstance &anthy, Reading &reading)
     : m_anthy              (anthy),
       m_reading            (reading),
-      m_anthy_context      (anthy_create_context()),
+      m_anthy_context      (0),
       m_start_id           (0),
       m_cur_segment        (-1),
       m_predicting         (false)
@@ -98,6 +98,9 @@ Conversion::Conversion (AnthyInstance &anthy, Reading &reading)
         }
     }
     anthy_ref_count++;
+
+    // anthy_create_context() returns NULL before anthy_init()
+    m_anthy_context = anthy_create_context();
 
     set_dict_encoding (String (SCIM_ANTHY_CONFIG_DICT_ENCODING_DEFAULT));
 
