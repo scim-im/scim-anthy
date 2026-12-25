@@ -2,7 +2,7 @@
 AC_PREREQ([2.69])
 
 m4_define([scim_anthy_major_version], [1])
-m4_define([scim_anthy_minor_version], [4])
+m4_define([scim_anthy_minor_version], [5])
 m4_define([scim_anthy_micro_version], [0])
 m4_define([scim_anthy_version],
           [scim_anthy_major_version.scim_anthy_minor_version.scim_anthy_micro_version])
