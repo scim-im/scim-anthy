@@ -1,3 +1,8 @@
+2026-12-27 Tz-Huan Huang <tzhuan@gmail.com> 1.5.2 bugfix
+* fix a crash on first use: the anthy context was created before
+  anthy_init(), so 1.5.0 and 1.5.1 crashed as soon as an input context
+  was reset (Boyuan Yang)
+
 2026-12-27 Tz-Huan Huang <tzhuan@gmail.com> 1.5.1 bugfix
 * the kana, romaji and key theme style files load intact again; 1.5.0
   cut every line at its first Japanese character. If you chose a
